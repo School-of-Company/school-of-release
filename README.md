@@ -1,0 +1,116 @@
+# school-of-release
+
+버전, 릴리스 노트, 태그를 설정 파일 하나로 자동화하는 School of Company의 GitHub Action입니다.
+
+릴리스 PR을 열면 봇이 다음 버전과 릴리스 노트를 채웁니다. PR을 머지하면 태그와 GitHub Release를 만들고 Discord로 알립니다.
+
+> 아직 `v1`을 배포하기 전입니다. 지금은 `@main`으로 불러 씁니다.
+
+## 적용하기
+
+레포에 파일 두 개를 추가합니다.
+
+**`.github/school-of-release.yml`**
+
+```yaml
+version: 1
+scheme: calver       # calver | semver
+branches:
+  from: develop
+  to: main
+```
+
+**`.github/workflows/school-of-release.yml`**
+
+```yaml
+name: school-of-release
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, closed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 직접 정할 버전 (비우면 자동 계산)
+        type: string
+jobs:
+  release:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: School-of-Company/school-of-release/.github/workflows/release.yml@main
+    with:
+      version: ${{ inputs.version }}
+    secrets:
+      discord_webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
+```
+
+## 릴리스하기
+
+**`develop`에서 `main`으로 릴리스하는 레포**
+
+1. `develop → main` PR을 엽니다. 제목은 아무렇게나 적어도 됩니다.
+2. 봇이 제목을 버전으로 바꾸고 본문에 노트를 씁니다. 직접 쓴 글은 그대로 둡니다.
+3. **merge commit으로 머지합니다.** squash나 rebase로 머지하면 다음 릴리스에 같은 변경이 또 나옵니다.
+
+**`main`만 쓰는 레포**
+
+설정에서 `branches`를 빼고, Actions 화면에서 `school-of-release`를 실행합니다.
+
+**버전을 직접 정할 때**
+
+PR 제목을 `v2.0.0`처럼 원하는 버전으로 바꾸거나, 버튼을 누를 때 버전을 적습니다. 다시 자동으로 계산하려면 제목을 버전이 아닌 글로 바꿉니다.
+
+## 설정
+
+| 키 | 기본값 | 설명 |
+|---|---|---|
+| `version` | 필수 | 설정 형식의 버전. 항상 `1` |
+| `scheme` | 필수 | `calver` 또는 `semver` |
+| `format` | `YYYYMMDD.N` | `calver` 전용. `YYYY`, `YY`, `MM`, `DD`, `N`과 구분자 `.`, `-` |
+| `bump` | `feat`, `add`는 `minor` | `semver` 전용. 커밋 type별로 올릴 자리. 적지 않은 type은 `patch` |
+| `notes` | `scope` | 릴리스 노트 방식 |
+| `branches.from` | 없음 | 릴리스 PR을 보내는 브랜치. 없으면 버튼으로만 릴리스 |
+| `branches.to` | 기본 브랜치 | 릴리스하는 브랜치 |
+| `checklist` | 없음 | 바뀐 파일의 경로에 따라 노트 맨 위에 보여줄 경고 |
+
+```yaml
+bump:
+  update: minor
+checklist:
+  - paths: ["**/db/migration/**"]
+    note: DB 마이그레이션 포함
+```
+
+### 버전 방식
+
+- **`calver`**: 릴리스한 날의 날짜를 씁니다. 한국 시간 기준이고, 같은 날 다시 릴리스하면 `N`이 오릅니다. 예: `v20261222.1`, `v20261222.2`
+- **`semver`**: 커밋을 읽어 정합니다. `BREAKING CHANGE:`나 `feat!:`는 major, `feat`와 `add`는 minor, 나머지는 patch를 올립니다. 첫 버전은 `v0.1.0`이고, `1.0.0`은 직접 정합니다.
+
+`calver`에서 `semver`로 바꾸는 것은 지원하지 않습니다.
+
+### 릴리스 노트 방식
+
+| 값 | 내용 |
+|---|---|
+| `scope` | PR 제목의 `[scope]`별 묶음 |
+| `type` | 커밋 종류별 묶음 (새 기능, 버그 수정 등) |
+| `list` | PR 제목과 작성자 목록 |
+| `summary` | PR 번호의 범위 한 줄 |
+
+## 알아둘 점
+
+- **태그로 시작하는 배포는 자동으로 실행되지 않습니다.** GitHub 기본 토큰으로 만든 태그는 다른 workflow를 실행하지 못합니다. `needs: release`로 배포 job을 이어 붙이고 `needs.release.outputs.tag`를 쓰세요. `main` push로 시작하는 배포는 그대로 실행됩니다.
+- **PR 제목 검사가 필수 체크라면 릴리스 PR을 검사에서 빼야 합니다.** 봇이 제목을 고쳐도 검사가 다시 실행되지 않아 머지가 막힙니다.
+- **실패한 릴리스는 그대로 다시 실행하면 됩니다.** 같은 커밋에 버전이 두 번 생기지 않습니다.
+
+## 개발
+
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+Action은 `dist/`를 실행합니다. 소스를 고치면 `npm run build`를 실행하고 `dist/`도 함께 커밋해야 합니다.

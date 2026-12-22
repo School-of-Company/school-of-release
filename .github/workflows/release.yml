@@ -1,0 +1,62 @@
+name: release
+
+# 다른 레포가 uses 로 불러 쓰는 공용 workflow. 사용법은 README.md 에 있다.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 버튼으로 릴리스할 때 직접 정할 버전. 비우면 자동으로 계산한다
+        type: string
+        default: ''
+    secrets:
+      discord_webhook:
+        description: 릴리스 결과를 보낼 Discord 웹훅 주소
+        required: false
+    outputs:
+      version:
+        description: 릴리스한 버전 (예 1.4.0). 릴리스하지 않았으면 비어 있다
+        value: ${{ jobs.release.outputs.version }}
+      tag:
+        description: 릴리스한 태그 (예 v1.4.0)
+        value: ${{ jobs.release.outputs.tag }}
+      previous_tag:
+        description: 이전 버전의 태그
+        value: ${{ jobs.release.outputs.previous_tag }}
+      result:
+        description: 레포, 버전, 커밋, PR 번호, 경고를 담은 JSON
+        value: ${{ jobs.release.outputs.result }}
+
+jobs:
+  release:
+    # fork 의 PR과 머지하지 않고 닫은 PR은 처음부터 실행하지 않는다.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'closed' || github.event.pull_request.merged))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    # 미리보기는 PR마다 최신 것만 남기고, 발행은 한 번에 하나씩 끝까지 실행한다.
+    concurrency:
+      group: school-of-release-${{ github.event.action != 'closed' && github.event.pull_request.number || 'publish' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+      previous_tag: ${{ steps.release.outputs.previous_tag }}
+      result: ${{ steps.release.outputs.result }}
+    steps:
+      # ref 를 비우면 PR은 머지했을 때의 커밋을, 버튼은 고른 브랜치를 받는다.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || '' }}
+          fetch-depth: 0
+          persist-credentials: false
+      # v1 태그를 만들 때 @v1 로 바꾼다.
+      - id: release
+        uses: School-of-Company/school-of-release@main
+        with:
+          version: ${{ inputs.version }}
+          discord_webhook: ${{ secrets.discord_webhook }}
