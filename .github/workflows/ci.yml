@@ -35,5 +35,7 @@ jobs:
             exit 1
           fi
       - run: npm test
+      # 이 레포는 릴리스 PR을 쓰지 않아 건너뛰고 끝난다. 묶은 파일이 러너에서 실행되는지만 본다.
       - name: Action 으로 실행되는지 확인
+        if: github.event_name == 'pull_request'
         uses: ./

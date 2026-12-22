@@ -12,6 +12,13 @@ export const tagsAt = (ref: string) => lines(git('tag', '--points-at', ref));
 export const commitsBetween = (from: string, to: string) =>
   parseLog(git('log', '-z', '--format=%H%n%P%n%s%n%b', `${from}..${to}`));
 
+/** 범위에서 가장 오래된 커밋의 시각. */
+export const oldestDate = (from: string, to: string) =>
+  new Date(Math.min(...lines(git('log', '--format=%ct', `${from}..${to}`)).map(Number)) * 1000);
+
+export const resolveSha = (ref: string) => git('rev-parse', '--verify', `${ref}^{commit}`).trim();
+export const isShallow = () => git('rev-parse', '--is-shallow-repository').trim() === 'true';
+
 /** `from` 이후 `to` 까지 바뀐 파일. 이름을 바꾼 파일은 옛 경로와 새 경로가 모두 나온다. */
 export const filesBetween = (from: string, to: string) =>
   git('diff', '-z', '--name-only', '--no-renames', `${from}...${to}`).split('\0').filter(Boolean);
