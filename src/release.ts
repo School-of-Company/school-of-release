@@ -94,15 +94,23 @@ export interface Released {
   warnings: string[];
 }
 
+/** 머지된 릴리스 PR이거나, 버튼으로 실행하며 적은 버전이다. */
+type Source = { pullNumber: number } | { requested?: string };
+
 /**
- * 머지된 릴리스 PR의 커밋에 태그와 Release를 만든다.
+ * `sha` 커밋에 태그와 Release를 만든다.
  * 같은 커밋에서 다시 실행하면 새 버전을 만들지 않고 빠진 것만 채운다.
  */
-export async function publish(target: Target, sha: string, pullNumber: number): Promise<Released> {
+export async function publish(target: Target, sha: string, source: Source): Promise<Released> {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
-  const { data: pull } = await octokit.rest.pulls.get({ ...context.repo, pull_number: pullNumber });
-  const requested = versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? ''));
+  const pull =
+    'pullNumber' in source
+      ? (await octokit.rest.pulls.get({ ...context.repo, pull_number: source.pullNumber })).data
+      : undefined;
+  const requested = pull
+    ? versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? ''))
+    : (source as { requested?: string }).requested;
 
   const tags = listTags();
   const existing = latestTag(scheme, tagsAt(sha));
@@ -112,30 +120,36 @@ export async function publish(target: Target, sha: string, pullNumber: number): 
   const previous = latestTag(scheme, tags, existing);
 
   let to = sha;
-  if (!isMergeCommit(sha)) {
+  if (pull && !isMergeCommit(sha)) {
     // squash나 rebase로 머지하면 `to` 브랜치에 원래 커밋이 없어 PR의 커밋에서 읽는다.
     to = pull.head.sha;
     core.warning(
       `릴리스 PR은 merge commit으로 머지해야 합니다. 다음 릴리스에 같은 변경이 또 나오지 않게 \`${branches.to}\`을(를) \`${branches.from}\`에 머지하세요.`,
     );
   }
-  const changes = await changesBetween(target, previous ?? `${sha}^1`, to);
+  // 버튼으로 하는 첫 릴리스는 어디부터가 이번 변경인지 알 수 없다.
+  const isFirstManual = !pull && !previous;
+  const changes: Changes = isFirstManual
+    ? { commits: [], pulls: [], warnings: [] }
+    : await changesBetween(target, previous ?? `${sha}^1`, to);
   const version =
     existing ??
     nextVersion({ scheme, tags, commits: changes.commits, now: new Date(), ...(requested && { requested }) });
-  const notes = notesFor(config, changes, version, previous);
+  const notes = isFirstManual ? '첫 릴리스입니다.' : notesFor(config, changes, version, previous);
   const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== undefined });
   core.info(`릴리스: ${version} ${url}`);
 
-  try {
-    await octokit.rest.pulls.update({
-      ...context.repo,
-      pull_number: pullNumber,
-      title: version,
-      body: writeNotes(pull.body ?? '', version, notes),
-    });
-  } catch (error) {
-    core.warning(`릴리스는 끝났지만 PR 제목과 본문을 고치지 못했습니다: ${(error as Error).message}`);
+  if (pull) {
+    try {
+      await octokit.rest.pulls.update({
+        ...context.repo,
+        pull_number: pull.number,
+        title: version,
+        body: writeNotes(pull.body ?? '', version, notes),
+      });
+    } catch (error) {
+      core.warning(`릴리스는 끝났지만 PR 제목과 본문을 고치지 못했습니다: ${(error as Error).message}`);
+    }
   }
 
   return {
