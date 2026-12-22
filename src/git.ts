@@ -1,0 +1,27 @@
+import { execFileSync } from 'node:child_process';
+import type { Commit } from './commits.ts';
+
+const git = (...args: string[]) =>
+  execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+const lines = (text: string) => text.split('\n').filter(Boolean);
+
+export const listTags = () => lines(git('tag', '--list'));
+export const tagsAt = (ref: string) => lines(git('tag', '--points-at', ref));
+
+/** `from` 이후 `to` 까지의 커밋. 최신 커밋이 먼저 온다. */
+export const commitsBetween = (from: string, to: string) =>
+  parseLog(git('log', '-z', '--format=%H%n%P%n%s%n%b', `${from}..${to}`));
+
+/** `from` 이후 `to` 까지 바뀐 파일. 이름을 바꾼 파일은 옛 경로와 새 경로가 모두 나온다. */
+export const filesBetween = (from: string, to: string) =>
+  git('diff', '-z', '--name-only', '--no-renames', `${from}...${to}`).split('\0').filter(Boolean);
+
+export function parseLog(log: string): Commit[] {
+  return log
+    .split('\0')
+    .filter(Boolean)
+    .map((entry) => {
+      const [sha = '', parents = '', subject = '', ...body] = entry.split('\n');
+      return { sha, subject, body: body.join('\n').trim(), isMerge: parents.includes(' ') };
+    });
+}
