@@ -1,4 +1,5 @@
 import { parse } from 'yaml';
+import { parseFormat } from './calver.ts';
 
 export type Level = 'major' | 'minor' | 'patch';
 export type NotesStyle = 'scope' | 'type' | 'list' | 'summary';
@@ -55,6 +56,12 @@ export function parseConfig(text: string): Config {
     problems.push('`format`: calver에서만 쓸 수 있습니다.');
   } else if (!isText(format)) {
     problems.push('`format`: 문자열이어야 합니다.');
+  } else {
+    try {
+      parseFormat(format);
+    } catch (error) {
+      problems.push(`\`format\`: ${(error as Error).message}`);
+    }
   }
 
   const branches = raw.branches ?? {};
