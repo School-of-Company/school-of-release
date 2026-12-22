@@ -13636,7 +13636,7 @@ var require_fetch = __commonJS({
     function handleFetchDone(response) {
       finalizeAndReportTiming(response, "fetch");
     }
-    function fetch2(input, init = void 0) {
+    function fetch3(input, init = void 0) {
       webidl.argumentLengthCheck(arguments, 1, "globalThis.fetch");
       let p = createDeferredPromise();
       let requestObject;
@@ -14591,7 +14591,7 @@ var require_fetch = __commonJS({
       }
     }
     module2.exports = {
-      fetch: fetch2,
+      fetch: fetch3,
       Fetch,
       fetching,
       finalizeAndReportTiming
@@ -19141,7 +19141,7 @@ var require_undici = __commonJS({
     module2.exports.setGlobalDispatcher = setGlobalDispatcher;
     module2.exports.getGlobalDispatcher = getGlobalDispatcher;
     var fetchImpl = require_fetch().fetch;
-    module2.exports.fetch = async function fetch2(init, options = void 0) {
+    module2.exports.fetch = async function fetch3(init, options = void 0) {
       try {
         return await fetchImpl(init, options);
       } catch (err) {
@@ -27297,11 +27297,11 @@ var require_constants6 = __commonJS({
   "node_modules/semver/internal/constants.js"(exports2, module2) {
     "use strict";
     var SEMVER_SPEC_VERSION = "2.0.0";
-    var MAX_LENGTH2 = 256;
+    var MAX_LENGTH3 = 256;
     var MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER || /* istanbul ignore next */
     9007199254740991;
     var MAX_SAFE_COMPONENT_LENGTH = 16;
-    var MAX_SAFE_BUILD_LENGTH = MAX_LENGTH2 - 6;
+    var MAX_SAFE_BUILD_LENGTH = MAX_LENGTH3 - 6;
     var WHITESPACE_CHARACTERS = [
       "	",
       "\n",
@@ -27339,7 +27339,7 @@ var require_constants6 = __commonJS({
       "prerelease"
     ];
     module2.exports = {
-      MAX_LENGTH: MAX_LENGTH2,
+      MAX_LENGTH: MAX_LENGTH3,
       MAX_SAFE_COMPONENT_LENGTH,
       MAX_SAFE_BUILD_LENGTH,
       MAX_SAFE_INTEGER,
@@ -27369,7 +27369,7 @@ var require_re = __commonJS({
     var {
       MAX_SAFE_COMPONENT_LENGTH,
       MAX_SAFE_BUILD_LENGTH,
-      MAX_LENGTH: MAX_LENGTH2
+      MAX_LENGTH: MAX_LENGTH3
     } = require_constants6();
     var debug2 = require_debug();
     exports2 = module2.exports = {};
@@ -27382,7 +27382,7 @@ var require_re = __commonJS({
     var LETTERDASHNUMBER = "[a-zA-Z0-9-]";
     var safeRegexReplacements = [
       ["\\s", 1],
-      ["\\d", MAX_LENGTH2],
+      ["\\d", MAX_LENGTH3],
       [LETTERDASHNUMBER, MAX_SAFE_BUILD_LENGTH]
     ];
     var makeSafeRegex = (value) => {
@@ -27499,7 +27499,7 @@ var require_semver = __commonJS({
   "node_modules/semver/classes/semver.js"(exports2, module2) {
     "use strict";
     var debug2 = require_debug();
-    var { MAX_LENGTH: MAX_LENGTH2, MAX_SAFE_INTEGER } = require_constants6();
+    var { MAX_LENGTH: MAX_LENGTH3, MAX_SAFE_INTEGER } = require_constants6();
     var { safeRe: re, t } = require_re();
     var parseOptions = require_parse_options();
     var { compareIdentifiers } = require_identifiers();
@@ -27527,9 +27527,9 @@ var require_semver = __commonJS({
         } else if (typeof version !== "string") {
           throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version}".`);
         }
-        if (version.length > MAX_LENGTH2) {
+        if (version.length > MAX_LENGTH3) {
           throw new TypeError(
-            `version is longer than ${MAX_LENGTH2} characters`
+            `version is longer than ${MAX_LENGTH3} characters`
           );
         }
         debug2("SemVer", version, options);
@@ -27669,8 +27669,8 @@ var require_semver = __commonJS({
       }
       // preminor will bump the version up to the next minor release, and immediately
       // down to pre-release. premajor and prepatch work the same way.
-      inc(release, identifier, identifierBase) {
-        if (release.startsWith("pre")) {
+      inc(release2, identifier, identifierBase) {
+        if (release2.startsWith("pre")) {
           if (!identifier && identifierBase === false) {
             throw new Error("invalid increment argument: identifier is empty");
           }
@@ -27681,7 +27681,7 @@ var require_semver = __commonJS({
             }
           }
         }
-        switch (release) {
+        switch (release2) {
           case "premajor":
             this.prerelease.length = 0;
             this.patch = 0;
@@ -27773,7 +27773,7 @@ var require_semver = __commonJS({
             break;
           }
           default:
-            throw new Error(`invalid increment argument: ${release}`);
+            throw new Error(`invalid increment argument: ${release2}`);
         }
         this.raw = this.format();
         if (this.build.length) {
@@ -27839,7 +27839,7 @@ var require_inc = __commonJS({
   "node_modules/semver/functions/inc.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var inc2 = (version, release, options, identifier, identifierBase) => {
+    var inc2 = (version, release2, options, identifier, identifierBase) => {
       if (typeof options === "string") {
         identifierBase = identifier;
         identifier = options;
@@ -27849,7 +27849,7 @@ var require_inc = __commonJS({
         return new SemVer(
           version instanceof SemVer ? version.version : version,
           options
-        ).inc(release, identifier, identifierBase).version;
+        ).inc(release2, identifier, identifierBase).version;
       } catch (er) {
         return null;
       }
@@ -28249,7 +28249,7 @@ var require_trim_comparator_whitespace = __commonJS({
   "node_modules/semver/internal/trim-comparator-whitespace.js"(exports2, module2) {
     "use strict";
     var {
-      MAX_LENGTH: MAX_LENGTH2,
+      MAX_LENGTH: MAX_LENGTH3,
       MAX_SAFE_BUILD_LENGTH,
       WHITESPACE_CHARACTERS
     } = require_constants6();
@@ -28287,10 +28287,10 @@ var require_trim_comparator_whitespace = __commonJS({
       if (!loose && range[start] === "0") {
         return start + 1;
       }
-      return findDigitsEndIndex(range, start, loose ? MAX_LENGTH2 : MAX_LENGTH2 + 1, digitRuns);
+      return findDigitsEndIndex(range, start, loose ? MAX_LENGTH3 : MAX_LENGTH3 + 1, digitRuns);
     };
     var findPrereleaseIdentifierEndIndex = (range, start, loose, digitRuns) => {
-      const digitsEnd = findDigitsEndIndex(range, start, MAX_LENGTH2, digitRuns);
+      const digitsEnd = findDigitsEndIndex(range, start, MAX_LENGTH3, digitRuns);
       if (isLetter(range[digitsEnd]) || range[digitsEnd] === "-") {
         let end = digitsEnd + 1;
         const limit = end + MAX_SAFE_BUILD_LENGTH;
@@ -29971,6 +29971,9 @@ var ExitCode;
   ExitCode2[ExitCode2["Success"] = 0] = "Success";
   ExitCode2[ExitCode2["Failure"] = 1] = "Failure";
 })(ExitCode || (ExitCode = {}));
+function setSecret(secret) {
+  issueCommand("add-mask", {}, secret);
+}
 function getInput(name, options) {
   const val = process.env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] || "";
   if (options && options.required && !val) {
@@ -31158,8 +31161,8 @@ function isPlainObject2(value) {
 }
 var noop = () => "";
 async function fetchWrapper(requestOptions) {
-  const fetch2 = requestOptions.request?.fetch || globalThis.fetch;
-  if (!fetch2) {
+  const fetch3 = requestOptions.request?.fetch || globalThis.fetch;
+  if (!fetch3) {
     throw new Error(
       "fetch is not set. Please pass a fetch implementation as new Octokit({ request: { fetch }}). Learn more at https://github.com/octokit/octokit.js/#fetch-missing"
     );
@@ -31175,7 +31178,7 @@ async function fetchWrapper(requestOptions) {
   );
   let fetchResponse;
   try {
-    fetchResponse = await fetch2(requestOptions.url, {
+    fetchResponse = await fetch3(requestOptions.url, {
       method: requestOptions.method,
       body,
       redirect: requestOptions.request?.redirect,
@@ -34336,6 +34339,24 @@ ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
+// src/discord.ts
+var MAX_LENGTH = 1900;
+async function notify(webhook, content2) {
+  if (!webhook) return;
+  try {
+    const response = await fetch(webhook, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      // 오류 문구나 레포 이름에 든 @everyone 이 사람을 부르지 않게 한다.
+      body: JSON.stringify({ content: content2.slice(0, MAX_LENGTH), allowed_mentions: { parse: [] } }),
+      signal: AbortSignal.timeout(1e4)
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch (error2) {
+    warning(`Discord \uC54C\uB9BC\uC744 \uBCF4\uB0B4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+  }
+}
+
 // src/git.ts
 var import_node_child_process = require("node:child_process");
 var git = (...args) => (0, import_node_child_process.execFileSync)("git", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
@@ -34429,7 +34450,7 @@ var TYPE_TITLES = [
 ];
 var BREAKING = "\uD638\uD658\uC131\uC774 \uAE68\uC9C0\uB294 \uBCC0\uACBD";
 var OTHERS = "\uAE30\uD0C0";
-var MAX_LENGTH = 5e4;
+var MAX_LENGTH2 = 5e4;
 function pullsInRange(pulls, commits, branches) {
   const shas = new Set(commits.map(({ sha }) => sha));
   return pulls.filter(({ mergeSha }) => mergeSha !== null && shas.has(mergeSha)).filter(({ head, base }) => !(head === branches.from && base === branches.to)).sort((a, b) => a.number - b.number);
@@ -34479,7 +34500,7 @@ function renderNotes(input) {
     content(input.style, input.pulls, input.commits) || "\uBCC0\uACBD \uB0B4\uC5ED\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
     input.compareUrl && `[\uC774\uC804 \uBC84\uC804\uACFC \uBE44\uAD50](${input.compareUrl})`
   ].filter(Boolean).join("\n\n");
-  return notes.length <= MAX_LENGTH ? notes : `${notes.slice(0, MAX_LENGTH)}
+  return notes.length <= MAX_LENGTH2 ? notes : `${notes.slice(0, MAX_LENGTH2)}
 
 (\uAE38\uC5B4\uC11C \uC904\uC600\uC2B5\uB2C8\uB2E4)`;
 }
@@ -34661,6 +34682,23 @@ function targetOf(config, to) {
     branches: { ...config.branches, to }
   };
 }
+async function release(...args) {
+  const { owner, repo } = context2.repo;
+  const webhook = getInput("discord_webhook");
+  if (webhook) setSecret(webhook);
+  try {
+    const released = await publish(...args);
+    setOutputs(released);
+    await notify(webhook, `\u{1F680} **${repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
+${released.url}`);
+  } catch (error2) {
+    const runUrl = `${context2.serverUrl}/${owner}/${repo}/actions/runs/${context2.runId}`;
+    await notify(webhook, `\u274C **${repo}** \uB9B4\uB9AC\uC2A4 \uC2E4\uD328
+${error2.message}
+${runUrl}`);
+    throw error2;
+  }
+}
 var releaseBranch = (config) => config.branches.to ?? context2.payload.repository?.default_branch;
 async function onPullRequest(pull) {
   const { owner, repo } = context2.repo;
@@ -34672,7 +34710,7 @@ async function onPullRequest(pull) {
   }
   if (context2.payload.action !== "closed") return preview(targetOf(config, to), pull.number);
   if (!pull.merged) return info("\uBA38\uC9C0\uD558\uC9C0 \uC54A\uACE0 \uB2EB\uC544 \uAC74\uB108\uB701\uB2C8\uB2E4.");
-  setOutputs(await publish(targetOf(config, to), pull.merge_commit_sha, { pullNumber: pull.number }));
+  await release(targetOf(config, to), pull.merge_commit_sha, { pullNumber: pull.number });
 }
 async function onButton() {
   const config = readConfig();
@@ -34681,7 +34719,7 @@ async function onButton() {
     throw new Error(`\`${to}\` \uBE0C\uB79C\uCE58\uC5D0\uC11C\uB9CC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC2E4\uD589\uD560 \uB54C \uBE0C\uB79C\uCE58\uB97C \`${to}\`(\uC73C)\uB85C \uACE0\uB974\uC138\uC694.`);
   }
   const requested = getInput("version").replace(/^(?=\d)/, "v");
-  setOutputs(await publish(targetOf(config, to), context2.sha, requested ? { requested } : {}));
+  await release(targetOf(config, to), context2.sha, requested ? { requested } : {});
 }
 async function run() {
   if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);

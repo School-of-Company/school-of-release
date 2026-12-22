@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
 import { type Config, parseConfig } from './config.ts';
+import { notify } from './discord.ts';
 import { isShallow } from './git.ts';
 import { preview, publish, type Released, type Target } from './release.ts';
 
@@ -34,6 +35,22 @@ function targetOf(config: Config, to: string): Target {
   };
 }
 
+/** 발행하고 결과를 출력과 Discord 로 알린다. */
+async function release(...args: Parameters<typeof publish>) {
+  const { owner, repo } = context.repo;
+  const webhook = core.getInput('discord_webhook');
+  if (webhook) core.setSecret(webhook);
+  try {
+    const released = await publish(...args);
+    setOutputs(released);
+    await notify(webhook, `🚀 **${repo}** \`${released.version}\` 릴리스\n${released.url}`);
+  } catch (error) {
+    const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+    await notify(webhook, `❌ **${repo}** 릴리스 실패\n${(error as Error).message}\n${runUrl}`);
+    throw error;
+  }
+}
+
 const releaseBranch = (config: Config) =>
   config.branches.to ?? (context.payload.repository?.default_branch as string);
 
@@ -47,7 +64,7 @@ async function onPullRequest(pull: NonNullable<typeof context.payload.pull_reque
   }
   if (context.payload.action !== 'closed') return preview(targetOf(config, to), pull.number);
   if (!pull.merged) return core.info('머지하지 않고 닫아 건너뜁니다.');
-  setOutputs(await publish(targetOf(config, to), pull.merge_commit_sha as string, { pullNumber: pull.number }));
+  await release(targetOf(config, to), pull.merge_commit_sha as string, { pullNumber: pull.number });
 }
 
 async function onButton() {
@@ -58,7 +75,7 @@ async function onButton() {
   }
   // `1.0.0` 처럼 v를 빼고 적어도 받는다.
   const requested = core.getInput('version').replace(/^(?=\d)/, 'v');
-  setOutputs(await publish(targetOf(config, to), context.sha, requested ? { requested } : {}));
+  await release(targetOf(config, to), context.sha, requested ? { requested } : {});
 }
 
 async function run() {
