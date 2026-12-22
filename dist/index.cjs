@@ -4081,11 +4081,11 @@ var require_util2 = __commonJS({
     var { isUint8Array } = require("node:util/types");
     var { webidl } = require_webidl();
     var supportedHashes = [];
-    var crypto;
+    var crypto2;
     try {
-      crypto = require("node:crypto");
+      crypto2 = require("node:crypto");
       const possibleRelevantHashes = ["sha256", "sha384", "sha512"];
-      supportedHashes = crypto.getHashes().filter((hash) => possibleRelevantHashes.includes(hash));
+      supportedHashes = crypto2.getHashes().filter((hash) => possibleRelevantHashes.includes(hash));
     } catch {
     }
     function responseURL(response) {
@@ -4358,7 +4358,7 @@ var require_util2 = __commonJS({
       }
     }
     function bytesMatch(bytes, metadataList) {
-      if (crypto === void 0) {
+      if (crypto2 === void 0) {
         return true;
       }
       const parsedMetadata = parseMetadata(metadataList);
@@ -4373,7 +4373,7 @@ var require_util2 = __commonJS({
       for (const item of metadata) {
         const algorithm = item.algo;
         const expectedValue = item.hash;
-        let actualValue = crypto.createHash(algorithm).update(bytes).digest("base64");
+        let actualValue = crypto2.createHash(algorithm).update(bytes).digest("base64");
         if (actualValue[actualValue.length - 1] === "=") {
           if (actualValue[actualValue.length - 2] === "=") {
             actualValue = actualValue.slice(0, -2);
@@ -5437,8 +5437,8 @@ var require_body = __commonJS({
     var { multipartFormDataParser } = require_formdata_parser();
     var random;
     try {
-      const crypto = require("node:crypto");
-      random = (max) => crypto.randomInt(0, max);
+      const crypto2 = require("node:crypto");
+      random = (max) => crypto2.randomInt(0, max);
     } catch {
       random = (max) => Math.floor(Math.random(max));
     }
@@ -17122,13 +17122,13 @@ var require_frame = __commonJS({
     "use strict";
     var { maxUnsigned16Bit } = require_constants5();
     var BUFFER_SIZE = 16386;
-    var crypto;
+    var crypto2;
     var buffer = null;
     var bufIdx = BUFFER_SIZE;
     try {
-      crypto = require("node:crypto");
+      crypto2 = require("node:crypto");
     } catch {
-      crypto = {
+      crypto2 = {
         // not full compatibility, but minimum.
         randomFillSync: function randomFillSync(buffer2, _offset, _size) {
           for (let i = 0; i < buffer2.length; ++i) {
@@ -17141,7 +17141,7 @@ var require_frame = __commonJS({
     function generateMask() {
       if (bufIdx === BUFFER_SIZE) {
         bufIdx = 0;
-        crypto.randomFillSync(buffer ??= Buffer.allocUnsafe(BUFFER_SIZE), 0, BUFFER_SIZE);
+        crypto2.randomFillSync(buffer ??= Buffer.allocUnsafe(BUFFER_SIZE), 0, BUFFER_SIZE);
       }
       return [buffer[bufIdx++], buffer[bufIdx++], buffer[bufIdx++], buffer[bufIdx++]];
     }
@@ -17213,9 +17213,9 @@ var require_connection = __commonJS({
     var { Headers: Headers2, getHeadersList } = require_headers();
     var { getDecodeSplit } = require_util2();
     var { WebsocketFrameSend } = require_frame();
-    var crypto;
+    var crypto2;
     try {
-      crypto = require("node:crypto");
+      crypto2 = require("node:crypto");
     } catch {
     }
     function establishWebSocketConnection(url, protocols, client, ws, onEstablish, options) {
@@ -17235,7 +17235,7 @@ var require_connection = __commonJS({
         const headersList = getHeadersList(new Headers2(options.headers));
         request2.headersList = headersList;
       }
-      const keyValue = crypto.randomBytes(16).toString("base64");
+      const keyValue = crypto2.randomBytes(16).toString("base64");
       request2.headersList.append("sec-websocket-key", keyValue);
       request2.headersList.append("sec-websocket-version", "13");
       for (const protocol of protocols) {
@@ -17267,7 +17267,7 @@ var require_connection = __commonJS({
             return;
           }
           const secWSAccept = response.headersList.get("Sec-WebSocket-Accept");
-          const digest = crypto.createHash("sha1").update(keyValue + uid).digest("base64");
+          const digest = crypto2.createHash("sha1").update(keyValue + uid).digest("base64");
           if (secWSAccept !== digest) {
             failWebsocketConnection(ws, "Incorrect hash received in Sec-WebSocket-Accept header.");
             return;
@@ -21607,12 +21607,12 @@ var require_log = __commonJS({
       if (logLevel === "debug")
         console.log(...messages);
     }
-    function warn(logLevel, warning) {
+    function warn(logLevel, warning2) {
       if (logLevel === "debug" || logLevel === "warn") {
         if (typeof node_process.emitWarning === "function")
-          node_process.emitWarning(warning);
+          node_process.emitWarning(warning2);
         else
-          console.warn(warning);
+          console.warn(warning2);
       }
     }
     exports2.debug = debug2;
@@ -25082,9 +25082,9 @@ var require_composer = __commonJS({
         this.prelude = [];
         this.errors = [];
         this.warnings = [];
-        this.onError = (source, code, message, warning) => {
+        this.onError = (source, code, message, warning2) => {
           const pos = getErrorPos(source);
-          if (warning)
+          if (warning2)
             this.warnings.push(new errors.YAMLWarning(pos, code, message));
           else
             this.errors.push(new errors.YAMLParseError(pos, code, message));
@@ -25157,10 +25157,10 @@ ${cb}` : comment;
           console.dir(token, { depth: null });
         switch (token.type) {
           case "directive":
-            this.directives.add(token.source, (offset, message, warning) => {
+            this.directives.add(token.source, (offset, message, warning2) => {
               const pos = getErrorPos(token);
               pos[0] += offset;
-              this.onError(pos, "BAD_DIRECTIVE", message, warning);
+              this.onError(pos, "BAD_DIRECTIVE", message, warning2);
             });
             this.prelude.push(token.source);
             this.atDirectives = true;
@@ -26843,14 +26843,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs2 = this.flowScalar(this.type);
+              const fs3 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs2, sep: [] });
+                map.items.push({ start, key: fs3, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs2);
+                this.stack.push(fs3);
               } else {
-                Object.assign(it, { key: fs2, sep: [] });
+                Object.assign(it, { key: fs3, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -26978,13 +26978,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs2 = this.flowScalar(this.type);
+              const fs3 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs2, sep: [] });
+                fc.items.push({ start: [], key: fs3, sep: [] });
               else if (it.sep)
-                this.stack.push(fs2);
+                this.stack.push(fs3);
               else
-                Object.assign(it, { key: fs2, sep: [] });
+                Object.assign(it, { key: fs3, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -27202,7 +27202,7 @@ var require_public_api = __commonJS({
       const doc = parseDocument(src, options);
       if (!doc)
         return null;
-      doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
+      doc.warnings.forEach((warning2) => log.warn(doc.options.logLevel, warning2));
       if (doc.errors.length > 0) {
         if (doc.options.logLevel !== "silent")
           throw doc.errors[0];
@@ -29579,8 +29579,36 @@ function escapeProperty(s) {
   return toCommandValue(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/:/g, "%3A").replace(/,/g, "%2C");
 }
 
+// node_modules/@actions/core/lib/file-command.js
+var crypto = __toESM(require("crypto"), 1);
+var fs = __toESM(require("fs"), 1);
+var os2 = __toESM(require("os"), 1);
+function issueFileCommand(command, message) {
+  const filePath = process.env[`GITHUB_${command}`];
+  if (!filePath) {
+    throw new Error(`Unable to find environment variable for file command ${command}`);
+  }
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Missing file at path: ${filePath}`);
+  }
+  fs.appendFileSync(filePath, `${toCommandValue(message)}${os2.EOL}`, {
+    encoding: "utf8"
+  });
+}
+function prepareKeyValueMessage(key, value) {
+  const delimiter = `ghadelimiter_${crypto.randomUUID()}`;
+  const convertedValue = toCommandValue(value);
+  if (key.includes(delimiter)) {
+    throw new Error(`Unexpected input: name should not contain the delimiter "${delimiter}"`);
+  }
+  if (convertedValue.includes(delimiter)) {
+    throw new Error(`Unexpected input: value should not contain the delimiter "${delimiter}"`);
+  }
+  return `${key}<<${delimiter}${os2.EOL}${convertedValue}${os2.EOL}${delimiter}`;
+}
+
 // node_modules/@actions/core/lib/core.js
-var os3 = __toESM(require("os"), 1);
+var os4 = __toESM(require("os"), 1);
 
 // node_modules/@actions/http-client/lib/index.js
 var tunnel = __toESM(require_tunnel2(), 1);
@@ -29925,10 +29953,10 @@ var _summary = new Summary();
 var import_os2 = __toESM(require("os"), 1);
 
 // node_modules/@actions/io/lib/io-util.js
-var fs = __toESM(require("fs"), 1);
-var { chmod, copyFile, lstat, mkdir, open, readdir, rename, rm, rmdir, stat, symlink, unlink } = fs.promises;
+var fs2 = __toESM(require("fs"), 1);
+var { chmod, copyFile, lstat, mkdir, open, readdir, rename, rm, rmdir, stat, symlink, unlink } = fs2.promises;
 var IS_WINDOWS = process.platform === "win32";
-var READONLY = fs.constants.O_RDONLY;
+var READONLY = fs2.constants.O_RDONLY;
 
 // node_modules/@actions/exec/lib/toolrunner.js
 var IS_WINDOWS2 = process.platform === "win32";
@@ -29953,6 +29981,14 @@ function getInput(name, options) {
   }
   return val.trim();
 }
+function setOutput(name, value) {
+  const filePath = process.env["GITHUB_OUTPUT"] || "";
+  if (filePath) {
+    return issueFileCommand("OUTPUT", prepareKeyValueMessage(name, value));
+  }
+  process.stdout.write(os4.EOL);
+  issueCommand("set-output", { name }, toCommandValue(value));
+}
 function setFailed(message) {
   process.exitCode = ExitCode.Failure;
   error(message);
@@ -29960,8 +29996,11 @@ function setFailed(message) {
 function error(message, properties = {}) {
   issueCommand("error", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
 }
+function warning(message, properties = {}) {
+  issueCommand("warning", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
+}
 function info(message) {
-  process.stdout.write(message + os3.EOL);
+  process.stdout.write(message + os4.EOL);
 }
 
 // node_modules/@actions/github/lib/context.js
@@ -34302,8 +34341,10 @@ var import_node_child_process = require("node:child_process");
 var git = (...args) => (0, import_node_child_process.execFileSync)("git", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 var lines = (text) => text.split("\n").filter(Boolean);
 var listTags = () => lines(git("tag", "--list"));
+var tagsAt = (ref) => lines(git("tag", "--points-at", ref));
 var commitsBetween = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", `${from}..${to}`));
 var oldestDate = (from, to) => new Date(Math.min(...lines(git("log", "--format=%ct", `${from}..${to}`)).map(Number)) * 1e3);
+var isMergeCommit = (sha) => git("log", "-1", "--format=%P", sha).trim().includes(" ");
 var isShallow = () => git("rev-parse", "--is-shallow-repository").trim() === "true";
 var filesBetween = (from, to) => git("diff", "-z", "--name-only", "--no-renames", `${from}...${to}`).split("\0").filter(Boolean);
 function parseLog(log) {
@@ -34341,6 +34382,24 @@ async function closedPulls(octokit, since) {
     }
   }
   return pulls;
+}
+async function ensureRelease(octokit, { version, sha, notes, exists: exists2 }) {
+  if (exists2) {
+    try {
+      const { data: data2 } = await octokit.rest.repos.getReleaseByTag({ ...context2.repo, tag: version });
+      return data2.html_url;
+    } catch (error2) {
+      if (error2.status !== 404) throw error2;
+    }
+  }
+  const { data } = await octokit.rest.repos.createRelease({
+    ...context2.repo,
+    tag_name: version,
+    target_commitish: sha,
+    name: version,
+    body: notes
+  });
+  return data.html_url;
 }
 
 // src/commits.ts
@@ -34529,6 +34588,49 @@ async function preview(target, pullNumber) {
   }
   info(`\uB2E4\uC74C \uBC84\uC804: ${version}${requested ? " (\uC9C1\uC811 \uC9C0\uC815)" : ""}, \uC774\uC804 \uBC84\uC804: ${previous ?? "\uC5C6\uC74C"}`);
 }
+async function publish(target, sha, pullNumber) {
+  const { octokit, config, branches } = target;
+  const scheme = schemeOf(config);
+  const { data: pull } = await octokit.rest.pulls.get({ ...context2.repo, pull_number: pullNumber });
+  const requested = versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? ""));
+  const tags = listTags();
+  const existing = latestTag(scheme, tagsAt(sha));
+  if (existing && requested && requested !== existing) {
+    throw new Error(`\uC774 \uCEE4\uBC0B\uC740 \uC774\uBBF8 \`${existing}\`(\uC73C)\uB85C \uB9B4\uB9AC\uC2A4\uB418\uC5B4 \`${requested}\`(\uC73C)\uB85C \uB2E4\uC2DC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.`);
+  }
+  const previous = latestTag(scheme, tags, existing);
+  let to = sha;
+  if (!isMergeCommit(sha)) {
+    to = pull.head.sha;
+    warning(
+      `\uB9B4\uB9AC\uC2A4 PR\uC740 merge commit\uC73C\uB85C \uBA38\uC9C0\uD574\uC57C \uD569\uB2C8\uB2E4. \uB2E4\uC74C \uB9B4\uB9AC\uC2A4\uC5D0 \uAC19\uC740 \uBCC0\uACBD\uC774 \uB610 \uB098\uC624\uC9C0 \uC54A\uAC8C \`${branches.to}\`\uC744(\uB97C) \`${branches.from}\`\uC5D0 \uBA38\uC9C0\uD558\uC138\uC694.`
+    );
+  }
+  const changes = await changesBetween(target, previous ?? `${sha}^1`, to);
+  const version = existing ?? nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } });
+  const notes = notesFor(config, changes, version, previous);
+  const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== void 0 });
+  info(`\uB9B4\uB9AC\uC2A4: ${version} ${url}`);
+  try {
+    await octokit.rest.pulls.update({
+      ...context2.repo,
+      pull_number: pullNumber,
+      title: version,
+      body: writeNotes(pull.body ?? "", version, notes)
+    });
+  } catch (error2) {
+    warning(`\uB9B4\uB9AC\uC2A4\uB294 \uB05D\uB0AC\uC9C0\uB9CC PR \uC81C\uBAA9\uACFC \uBCF8\uBB38\uC744 \uACE0\uCE58\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+  }
+  return {
+    repo: `${context2.repo.owner}/${context2.repo.repo}`,
+    version,
+    previous: previous ?? null,
+    url,
+    commits: changes.commits.map((commit) => commit.sha),
+    pulls: changes.pulls.map(({ number }) => number),
+    warnings: changes.warnings
+  };
+}
 
 // src/main.ts
 var CONFIG_PATH = ".github/school-of-release.yml";
@@ -34542,6 +34644,12 @@ function readConfig() {
     throw error2;
   }
 }
+function setOutputs(released) {
+  setOutput("version", released.version.replace(/^v/, ""));
+  setOutput("tag", released.version);
+  setOutput("previous_tag", released.previous ?? "");
+  setOutput("result", JSON.stringify(released));
+}
 async function run() {
   const pull = context2.payload.pull_request;
   if (!pull) throw new Error(`\`${context2.eventName}\` \uC774\uBCA4\uD2B8\uB294 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
@@ -34552,13 +34660,15 @@ async function run() {
   if (pull.head.ref !== config.branches.from || pull.base.ref !== to) {
     return info("\uB9B4\uB9AC\uC2A4 PR\uC774 \uC544\uB2C8\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
   }
+  if (context2.payload.action === "closed" && !pull.merged) return info("\uBA38\uC9C0\uD558\uC9C0 \uC54A\uACE0 \uB2EB\uC544 \uAC74\uB108\uB701\uB2C8\uB2E4.");
   if (isShallow()) throw new Error("\uCEE4\uBC0B \uC774\uB825\uC774 \uBAA8\uB450 \uD544\uC694\uD569\uB2C8\uB2E4. actions/checkout\uC5D0 `fetch-depth: 0`\uC744 \uB123\uC73C\uC138\uC694.");
   const target = {
     octokit: getOctokit(getInput("token", { required: true })),
     config,
     branches: { ...config.branches, to }
   };
-  if (context2.payload.action !== "closed") await preview(target, pull.number);
+  if (context2.payload.action !== "closed") return preview(target, pull.number);
+  setOutputs(await publish(target, pull.merge_commit_sha, pull.number));
 }
 run().catch((error2) => setFailed(error2 instanceof Error ? error2.message : String(error2)));
 /*! Bundled license information:

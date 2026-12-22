@@ -28,3 +28,26 @@ export async function closedPulls(octokit: Octokit, since: Date): Promise<PullRe
   }
   return pulls;
 }
+
+/** Release를 만들고 주소를 돌려준다. 태그는 GitHub 가 Release와 함께 만들어 태그만 남지 않는다. */
+export async function ensureRelease(
+  octokit: Octokit,
+  { version, sha, notes, exists }: { version: string; sha: string; notes: string; exists: boolean },
+): Promise<string> {
+  if (exists) {
+    try {
+      const { data } = await octokit.rest.repos.getReleaseByTag({ ...context.repo, tag: version });
+      return data.html_url;
+    } catch (error) {
+      if ((error as { status?: number }).status !== 404) throw error;
+    }
+  }
+  const { data } = await octokit.rest.repos.createRelease({
+    ...context.repo,
+    tag_name: version,
+    target_commitish: sha,
+    name: version,
+    body: notes,
+  });
+  return data.html_url;
+}

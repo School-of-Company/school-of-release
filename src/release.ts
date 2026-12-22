@@ -4,8 +4,8 @@ import { calver } from './calver.ts';
 import { findWarnings } from './checklist.ts';
 import type { Commit } from './commits.ts';
 import type { Config } from './config.ts';
-import { commitsBetween, filesBetween, listTags, oldestDate } from './git.ts';
-import { closedPulls, type Octokit } from './github.ts';
+import { commitsBetween, filesBetween, isMergeCommit, listTags, oldestDate, tagsAt } from './git.ts';
+import { closedPulls, ensureRelease, type Octokit } from './github.ts';
 import { type PullRequest, pullsInRange, renderNotes } from './notes.ts';
 import { botVersionIn, writeNotes } from './pr-body.ts';
 import { latestTag, type Scheme } from './scheme.ts';
@@ -82,4 +82,69 @@ export async function preview(target: Target, pullNumber: number): Promise<void>
     await octokit.rest.pulls.update({ ...context.repo, pull_number, title: version, body });
   }
   core.info(`다음 버전: ${version}${requested ? ' (직접 지정)' : ''}, 이전 버전: ${previous ?? '없음'}`);
+}
+
+export interface Released {
+  repo: string;
+  version: string;
+  previous: string | null;
+  url: string;
+  commits: string[];
+  pulls: number[];
+  warnings: string[];
+}
+
+/**
+ * 머지된 릴리스 PR의 커밋에 태그와 Release를 만든다.
+ * 같은 커밋에서 다시 실행하면 새 버전을 만들지 않고 빠진 것만 채운다.
+ */
+export async function publish(target: Target, sha: string, pullNumber: number): Promise<Released> {
+  const { octokit, config, branches } = target;
+  const scheme = schemeOf(config);
+  const { data: pull } = await octokit.rest.pulls.get({ ...context.repo, pull_number: pullNumber });
+  const requested = versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? ''));
+
+  const tags = listTags();
+  const existing = latestTag(scheme, tagsAt(sha));
+  if (existing && requested && requested !== existing) {
+    throw new Error(`이 커밋은 이미 \`${existing}\`(으)로 릴리스되어 \`${requested}\`(으)로 다시 릴리스할 수 없습니다.`);
+  }
+  const previous = latestTag(scheme, tags, existing);
+
+  let to = sha;
+  if (!isMergeCommit(sha)) {
+    // squash나 rebase로 머지하면 `to` 브랜치에 원래 커밋이 없어 PR의 커밋에서 읽는다.
+    to = pull.head.sha;
+    core.warning(
+      `릴리스 PR은 merge commit으로 머지해야 합니다. 다음 릴리스에 같은 변경이 또 나오지 않게 \`${branches.to}\`을(를) \`${branches.from}\`에 머지하세요.`,
+    );
+  }
+  const changes = await changesBetween(target, previous ?? `${sha}^1`, to);
+  const version =
+    existing ??
+    nextVersion({ scheme, tags, commits: changes.commits, now: new Date(), ...(requested && { requested }) });
+  const notes = notesFor(config, changes, version, previous);
+  const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== undefined });
+  core.info(`릴리스: ${version} ${url}`);
+
+  try {
+    await octokit.rest.pulls.update({
+      ...context.repo,
+      pull_number: pullNumber,
+      title: version,
+      body: writeNotes(pull.body ?? '', version, notes),
+    });
+  } catch (error) {
+    core.warning(`릴리스는 끝났지만 PR 제목과 본문을 고치지 못했습니다: ${(error as Error).message}`);
+  }
+
+  return {
+    repo: `${context.repo.owner}/${context.repo.repo}`,
+    version,
+    previous: previous ?? null,
+    url,
+    commits: changes.commits.map((commit) => commit.sha),
+    pulls: changes.pulls.map(({ number }) => number),
+    warnings: changes.warnings,
+  };
 }
