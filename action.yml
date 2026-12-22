@@ -4,6 +4,8 @@ inputs:
   token:
     description: PR과 Release를 고칠 때 쓰는 토큰
     default: ${{ github.token }}
+  version:
+    description: 버튼으로 릴리스할 때 직접 정할 버전. 비우면 자동으로 계산한다
 outputs:
   version:
     description: 릴리스한 버전 (예 1.4.0). 릴리스하지 않았으면 비어 있다

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
-import { parseConfig } from './config.ts';
+import { type Config, parseConfig } from './config.ts';
 import { isShallow } from './git.ts';
 import { preview, publish, type Released, type Target } from './release.ts';
 
@@ -25,27 +25,46 @@ function setOutputs(released: Released) {
   core.setOutput('result', JSON.stringify(released));
 }
 
-async function run() {
-  const pull = context.payload.pull_request;
-  if (!pull) throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
-  const { owner, repo } = context.repo;
-  if (pull.head.repo?.full_name !== `${owner}/${repo}`) return core.info('fork에서 온 PR이라 건너뜁니다.');
-
-  const config = readConfig();
-  const to = config.branches.to ?? (context.payload.repository?.default_branch as string);
-  if (pull.head.ref !== config.branches.from || pull.base.ref !== to) {
-    return core.info('릴리스 PR이 아니라 건너뜁니다.');
-  }
-  if (context.payload.action === 'closed' && !pull.merged) return core.info('머지하지 않고 닫아 건너뜁니다.');
+function targetOf(config: Config, to: string): Target {
   if (isShallow()) throw new Error('커밋 이력이 모두 필요합니다. actions/checkout에 `fetch-depth: 0`을 넣으세요.');
-
-  const target: Target = {
+  return {
     octokit: getOctokit(core.getInput('token', { required: true })),
     config,
     branches: { ...config.branches, to },
   };
-  if (context.payload.action !== 'closed') return preview(target, pull.number);
-  setOutputs(await publish(target, pull.merge_commit_sha as string, pull.number));
+}
+
+const releaseBranch = (config: Config) =>
+  config.branches.to ?? (context.payload.repository?.default_branch as string);
+
+async function onPullRequest(pull: NonNullable<typeof context.payload.pull_request>) {
+  const { owner, repo } = context.repo;
+  if (pull.head.repo?.full_name !== `${owner}/${repo}`) return core.info('fork에서 온 PR이라 건너뜁니다.');
+  const config = readConfig();
+  const to = releaseBranch(config);
+  if (pull.head.ref !== config.branches.from || pull.base.ref !== to) {
+    return core.info('릴리스 PR이 아니라 건너뜁니다.');
+  }
+  if (context.payload.action !== 'closed') return preview(targetOf(config, to), pull.number);
+  if (!pull.merged) return core.info('머지하지 않고 닫아 건너뜁니다.');
+  setOutputs(await publish(targetOf(config, to), pull.merge_commit_sha as string, { pullNumber: pull.number }));
+}
+
+async function onButton() {
+  const config = readConfig();
+  const to = releaseBranch(config);
+  if (context.ref !== `refs/heads/${to}`) {
+    throw new Error(`\`${to}\` 브랜치에서만 릴리스할 수 있습니다. 실행할 때 브랜치를 \`${to}\`(으)로 고르세요.`);
+  }
+  // `1.0.0` 처럼 v를 빼고 적어도 받는다.
+  const requested = core.getInput('version').replace(/^(?=\d)/, 'v');
+  setOutputs(await publish(targetOf(config, to), context.sha, requested ? { requested } : {}));
+}
+
+async function run() {
+  if (context.payload.pull_request) return onPullRequest(context.payload.pull_request);
+  if (context.eventName === 'workflow_dispatch') return onButton();
+  throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
 }
 
 run().catch((error: unknown) => core.setFailed(error instanceof Error ? error.message : String(error)));

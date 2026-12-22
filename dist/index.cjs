@@ -34588,11 +34588,11 @@ async function preview(target, pullNumber) {
   }
   info(`\uB2E4\uC74C \uBC84\uC804: ${version}${requested ? " (\uC9C1\uC811 \uC9C0\uC815)" : ""}, \uC774\uC804 \uBC84\uC804: ${previous ?? "\uC5C6\uC74C"}`);
 }
-async function publish(target, sha, pullNumber) {
+async function publish(target, sha, source) {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
-  const { data: pull } = await octokit.rest.pulls.get({ ...context2.repo, pull_number: pullNumber });
-  const requested = versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? ""));
+  const pull = "pullNumber" in source ? (await octokit.rest.pulls.get({ ...context2.repo, pull_number: source.pullNumber })).data : void 0;
+  const requested = pull ? versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? "")) : source.requested;
   const tags = listTags();
   const existing = latestTag(scheme, tagsAt(sha));
   if (existing && requested && requested !== existing) {
@@ -34600,26 +34600,29 @@ async function publish(target, sha, pullNumber) {
   }
   const previous = latestTag(scheme, tags, existing);
   let to = sha;
-  if (!isMergeCommit(sha)) {
+  if (pull && !isMergeCommit(sha)) {
     to = pull.head.sha;
     warning(
       `\uB9B4\uB9AC\uC2A4 PR\uC740 merge commit\uC73C\uB85C \uBA38\uC9C0\uD574\uC57C \uD569\uB2C8\uB2E4. \uB2E4\uC74C \uB9B4\uB9AC\uC2A4\uC5D0 \uAC19\uC740 \uBCC0\uACBD\uC774 \uB610 \uB098\uC624\uC9C0 \uC54A\uAC8C \`${branches.to}\`\uC744(\uB97C) \`${branches.from}\`\uC5D0 \uBA38\uC9C0\uD558\uC138\uC694.`
     );
   }
-  const changes = await changesBetween(target, previous ?? `${sha}^1`, to);
+  const isFirstManual = !pull && !previous;
+  const changes = isFirstManual ? { commits: [], pulls: [], warnings: [] } : await changesBetween(target, previous ?? `${sha}^1`, to);
   const version = existing ?? nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } });
-  const notes = notesFor(config, changes, version, previous);
+  const notes = isFirstManual ? "\uCCAB \uB9B4\uB9AC\uC2A4\uC785\uB2C8\uB2E4." : notesFor(config, changes, version, previous);
   const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== void 0 });
   info(`\uB9B4\uB9AC\uC2A4: ${version} ${url}`);
-  try {
-    await octokit.rest.pulls.update({
-      ...context2.repo,
-      pull_number: pullNumber,
-      title: version,
-      body: writeNotes(pull.body ?? "", version, notes)
-    });
-  } catch (error2) {
-    warning(`\uB9B4\uB9AC\uC2A4\uB294 \uB05D\uB0AC\uC9C0\uB9CC PR \uC81C\uBAA9\uACFC \uBCF8\uBB38\uC744 \uACE0\uCE58\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+  if (pull) {
+    try {
+      await octokit.rest.pulls.update({
+        ...context2.repo,
+        pull_number: pull.number,
+        title: version,
+        body: writeNotes(pull.body ?? "", version, notes)
+      });
+    } catch (error2) {
+      warning(`\uB9B4\uB9AC\uC2A4\uB294 \uB05D\uB0AC\uC9C0\uB9CC PR \uC81C\uBAA9\uACFC \uBCF8\uBB38\uC744 \uACE0\uCE58\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+    }
   }
   return {
     repo: `${context2.repo.owner}/${context2.repo.repo}`,
@@ -34650,25 +34653,40 @@ function setOutputs(released) {
   setOutput("previous_tag", released.previous ?? "");
   setOutput("result", JSON.stringify(released));
 }
-async function run() {
-  const pull = context2.payload.pull_request;
-  if (!pull) throw new Error(`\`${context2.eventName}\` \uC774\uBCA4\uD2B8\uB294 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
-  const { owner, repo } = context2.repo;
-  if (pull.head.repo?.full_name !== `${owner}/${repo}`) return info("fork\uC5D0\uC11C \uC628 PR\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
-  const config = readConfig();
-  const to = config.branches.to ?? context2.payload.repository?.default_branch;
-  if (pull.head.ref !== config.branches.from || pull.base.ref !== to) {
-    return info("\uB9B4\uB9AC\uC2A4 PR\uC774 \uC544\uB2C8\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
-  }
-  if (context2.payload.action === "closed" && !pull.merged) return info("\uBA38\uC9C0\uD558\uC9C0 \uC54A\uACE0 \uB2EB\uC544 \uAC74\uB108\uB701\uB2C8\uB2E4.");
+function targetOf(config, to) {
   if (isShallow()) throw new Error("\uCEE4\uBC0B \uC774\uB825\uC774 \uBAA8\uB450 \uD544\uC694\uD569\uB2C8\uB2E4. actions/checkout\uC5D0 `fetch-depth: 0`\uC744 \uB123\uC73C\uC138\uC694.");
-  const target = {
+  return {
     octokit: getOctokit(getInput("token", { required: true })),
     config,
     branches: { ...config.branches, to }
   };
-  if (context2.payload.action !== "closed") return preview(target, pull.number);
-  setOutputs(await publish(target, pull.merge_commit_sha, pull.number));
+}
+var releaseBranch = (config) => config.branches.to ?? context2.payload.repository?.default_branch;
+async function onPullRequest(pull) {
+  const { owner, repo } = context2.repo;
+  if (pull.head.repo?.full_name !== `${owner}/${repo}`) return info("fork\uC5D0\uC11C \uC628 PR\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
+  const config = readConfig();
+  const to = releaseBranch(config);
+  if (pull.head.ref !== config.branches.from || pull.base.ref !== to) {
+    return info("\uB9B4\uB9AC\uC2A4 PR\uC774 \uC544\uB2C8\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
+  }
+  if (context2.payload.action !== "closed") return preview(targetOf(config, to), pull.number);
+  if (!pull.merged) return info("\uBA38\uC9C0\uD558\uC9C0 \uC54A\uACE0 \uB2EB\uC544 \uAC74\uB108\uB701\uB2C8\uB2E4.");
+  setOutputs(await publish(targetOf(config, to), pull.merge_commit_sha, { pullNumber: pull.number }));
+}
+async function onButton() {
+  const config = readConfig();
+  const to = releaseBranch(config);
+  if (context2.ref !== `refs/heads/${to}`) {
+    throw new Error(`\`${to}\` \uBE0C\uB79C\uCE58\uC5D0\uC11C\uB9CC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC2E4\uD589\uD560 \uB54C \uBE0C\uB79C\uCE58\uB97C \`${to}\`(\uC73C)\uB85C \uACE0\uB974\uC138\uC694.`);
+  }
+  const requested = getInput("version").replace(/^(?=\d)/, "v");
+  setOutputs(await publish(targetOf(config, to), context2.sha, requested ? { requested } : {}));
+}
+async function run() {
+  if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);
+  if (context2.eventName === "workflow_dispatch") return onButton();
+  throw new Error(`\`${context2.eventName}\` \uC774\uBCA4\uD2B8\uB294 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
 }
 run().catch((error2) => setFailed(error2 instanceof Error ? error2.message : String(error2)));
 /*! Bundled license information:
