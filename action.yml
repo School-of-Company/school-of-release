@@ -1,0 +1,5 @@
+name: school-of-release
+description: 설정 파일 하나로 버전, 릴리스 노트, 태그를 자동화합니다
+runs:
+  using: node24
+  main: dist/index.cjs
