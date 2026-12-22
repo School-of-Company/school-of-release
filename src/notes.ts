@@ -18,6 +18,7 @@ const TYPE_TITLES: [title: string, types: string[]][] = [
 ];
 const BREAKING = '호환성이 깨지는 변경';
 const OTHERS = '기타';
+const MAX_LENGTH = 50_000;
 
 /** 이번 범위에 머지된 PR을 번호순으로 고른다. `from` 에서 `to` 로 가는 릴리스 PR은 뺀다. */
 export function pullsInRange(
@@ -96,13 +97,16 @@ export function renderNotes(input: {
   pulls: PullRequest[];
   commits: Commit[];
   warnings: string[];
-  compareUrl: string;
+  /** 이전 버전이 없으면 비운다. */
+  compareUrl?: string;
 }): string {
-  return [
+  const notes = [
     input.warnings.map((note) => `- ⚠️ ${note}`).join('\n'),
     content(input.style, input.pulls, input.commits) || '변경 내역을 찾지 못했습니다.',
-    `[이전 버전과 비교](${input.compareUrl})`,
+    input.compareUrl && `[이전 버전과 비교](${input.compareUrl})`,
   ]
     .filter(Boolean)
     .join('\n\n');
+  // GitHub 는 PR 본문을 65,536자까지만 받는다. 사람이 쓴 글이 들어갈 자리를 남긴다.
+  return notes.length <= MAX_LENGTH ? notes : `${notes.slice(0, MAX_LENGTH)}\n\n(길어서 줄였습니다)`;
 }
