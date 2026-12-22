@@ -16,7 +16,7 @@ export const commitsBetween = (from: string, to: string) =>
 export const oldestDate = (from: string, to: string) =>
   new Date(Math.min(...lines(git('log', '--format=%ct', `${from}..${to}`)).map(Number)) * 1000);
 
-export const resolveSha = (ref: string) => git('rev-parse', '--verify', `${ref}^{commit}`).trim();
+export const isMergeCommit = (sha: string) => git('log', '-1', '--format=%P', sha).trim().includes(' ');
 export const isShallow = () => git('rev-parse', '--is-shallow-repository').trim() === 'true';
 
 /** `from` 이후 `to` 까지 바뀐 파일. 이름을 바꾼 파일은 옛 경로와 새 경로가 모두 나온다. */

@@ -4,6 +4,15 @@ inputs:
   token:
     description: PR과 Release를 고칠 때 쓰는 토큰
     default: ${{ github.token }}
+outputs:
+  version:
+    description: 릴리스한 버전 (예 1.4.0). 릴리스하지 않았으면 비어 있다
+  tag:
+    description: 릴리스한 태그 (예 v1.4.0)
+  previous_tag:
+    description: 이전 버전의 태그. 첫 릴리스면 비어 있다
+  result:
+    description: 레포, 버전, 커밋, PR 번호, 경고를 담은 JSON
 runs:
   using: node24
   main: dist/index.cjs
