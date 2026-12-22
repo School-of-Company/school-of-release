@@ -1,0 +1,116 @@
+import { parse } from 'yaml';
+
+export type Level = 'major' | 'minor' | 'patch';
+export type NotesStyle = 'scope' | 'type' | 'list' | 'summary';
+
+interface CommonConfig {
+  notes: NotesStyle;
+  /** `from` 이 없으면 수동 릴리스만 쓴다. `to` 가 없으면 레포의 기본 브랜치다. */
+  branches: { from?: string; to?: string };
+  checklist: { paths: string[]; note: string }[];
+}
+
+export type Config = CommonConfig &
+  ({ scheme: 'calver'; format: string } | { scheme: 'semver'; bump: Map<string, Level> });
+
+const NOTES: readonly string[] = ['scope', 'type', 'list', 'summary'];
+const LEVELS: readonly string[] = ['major', 'minor', 'patch'];
+
+type Fields = Record<string, unknown>;
+
+const isFields = (value: unknown): value is Fields =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+
+/** 설정 파일을 읽는다. 틀린 곳을 한 번에 고칠 수 있게 문제를 모두 모아서 던진다. */
+export function parseConfig(text: string): Config {
+  let raw: unknown;
+  try {
+    raw = parse(text);
+  } catch (error) {
+    throw new Error(`설정 파일이 올바른 YAML이 아닙니다: ${(error as Error).message}`);
+  }
+  if (!isFields(raw)) throw new Error('설정 파일이 비어 있거나 `키: 값` 형식이 아닙니다.');
+
+  const problems: string[] = [];
+  const checkKeys = (fields: Fields, allowed: string[], prefix = '') => {
+    for (const key of Object.keys(fields)) {
+      if (!allowed.includes(key)) {
+        problems.push(`\`${prefix}${key}\`: 모르는 키입니다. 쓸 수 있는 키: ${allowed.join(', ')}`);
+      }
+    }
+  };
+
+  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist']);
+  if (raw.version !== 1) problems.push('`version`: 1이어야 합니다.');
+  if (raw.scheme !== 'calver' && raw.scheme !== 'semver') {
+    problems.push('`scheme`: calver 또는 semver여야 합니다.');
+  }
+
+  const notes = raw.notes ?? 'scope';
+  if (!NOTES.includes(notes as string)) problems.push(`\`notes\`: ${NOTES.join(', ')} 중 하나여야 합니다.`);
+
+  const format = raw.format ?? 'YYYYMMDD.N';
+  if (raw.scheme === 'semver' && raw.format !== undefined) {
+    problems.push('`format`: calver에서만 쓸 수 있습니다.');
+  } else if (!isText(format)) {
+    problems.push('`format`: 문자열이어야 합니다.');
+  }
+
+  const branches = raw.branches ?? {};
+  if (!isFields(branches)) {
+    problems.push('`branches`: `from`과 `to`를 적어야 합니다.');
+  } else {
+    checkKeys(branches, ['from', 'to'], 'branches.');
+    for (const key of ['from', 'to']) {
+      if (branches[key] !== undefined && !isText(branches[key])) {
+        problems.push(`\`branches.${key}\`: 브랜치 이름이어야 합니다.`);
+      }
+    }
+    if (isText(branches.from) && branches.from === branches.to) {
+      problems.push('`branches`: `from`과 `to`는 서로 달라야 합니다.');
+    }
+  }
+
+  const bump = new Map<string, Level>([
+    ['feat', 'minor'],
+    ['add', 'minor'],
+  ]);
+  if (raw.scheme === 'calver' && raw.bump !== undefined) {
+    problems.push('`bump`: semver에서만 쓸 수 있습니다.');
+  } else if (!isFields(raw.bump ?? {})) {
+    problems.push('`bump`: `update: minor`처럼 적어야 합니다.');
+  } else {
+    for (const [type, level] of Object.entries((raw.bump ?? {}) as Fields)) {
+      if (LEVELS.includes(level as string)) bump.set(type.toLowerCase(), level as Level);
+      else problems.push(`\`bump.${type}\`: ${LEVELS.join(', ')} 중 하나여야 합니다.`);
+    }
+  }
+
+  const checklist = raw.checklist ?? [];
+  if (!Array.isArray(checklist)) {
+    problems.push('`checklist`: 목록이어야 합니다.');
+  } else {
+    checklist.forEach((item: unknown, index) => {
+      const name = `checklist[${index}]`;
+      if (!isFields(item)) {
+        problems.push(`\`${name}\`: \`paths\`와 \`note\`를 적어야 합니다.`);
+        return;
+      }
+      checkKeys(item, ['paths', 'note'], `${name}.`);
+      if (!Array.isArray(item.paths) || item.paths.length === 0 || !item.paths.every(isText)) {
+        problems.push(`\`${name}.paths\`: 경로 패턴이 하나 이상 있는 목록이어야 합니다.`);
+      }
+      if (!isText(item.note)) problems.push(`\`${name}.note\`: 보여줄 문구를 적어야 합니다.`);
+    });
+  }
+
+  if (problems.length > 0) {
+    throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
+  }
+
+  const common = { notes, branches, checklist } as CommonConfig;
+  return raw.scheme === 'calver'
+    ? { ...common, scheme: 'calver', format: format as string }
+    : { ...common, scheme: 'semver', bump };
+}
