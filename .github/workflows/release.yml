@@ -33,19 +33,23 @@ jobs:
   release:
     # fork 의 PR, 머지하지 않고 닫은 PR, 이미 닫힌 PR의 수정은 처음부터 실행하지 않는다.
     # App 토큰으로 고친 PR은 이벤트를 다시 만들기 때문에 봇이 고친 것도 뺀다.
+    # fork 에서 실행한 workflow 가 끝난 것도 뺀다.
     if: >-
-      github.event_name != 'pull_request' ||
+      (github.event_name != 'workflow_run' ||
+      github.event.workflow_run.head_repository.full_name == github.repository) &&
+      (github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action == 'closed' && github.event.pull_request.merged ||
       github.event.action != 'closed' && github.event.pull_request.state == 'open') &&
-      !(github.event.action == 'edited' && github.event.sender.type == 'Bot'))
+      !(github.event.action == 'edited' && github.event.sender.type == 'Bot')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      checks: read
       contents: write
       pull-requests: write
     # 미리보기는 PR마다 최신 것만 남기고, 발행은 한 번에 하나씩 끝까지 실행한다.
-    # 기다리는 실행은 하나만 남으므로, 배포 알림과 일정이 기다리던 발행을 취소하지 않게 따로 둔다.
+    # 기다리는 실행은 하나만 남으므로, 배포 알림과 체크 결과 반영, 일정이 기다리던 발행을 취소하지 않게 따로 둔다.
     concurrency:
       group: >-
         school-of-release-${{

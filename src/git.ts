@@ -26,6 +26,20 @@ export const oldestDate = (from: string, to: string, ...options: string[]) =>
   new Date(Math.min(...lines(git('log', '--format=%ct', ...options, `${from}..${to}`)).map(Number)) * 1000);
 
 export const isMergeCommit = (sha: string) => git('log', '-1', '--format=%P', sha).trim().includes(' ');
+/** 두 커밋을 머지한 커밋을 브랜치 없이 만든다. 충돌하면 비운다. */
+export function mergeCommit(base: string, head: string): string | undefined {
+  let tree: string;
+  try {
+    tree = git('merge-tree', '--write-tree', base, head).trim();
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return;
+    throw error;
+  }
+  const author = ['-c', 'user.name=school-of-release', '-c', 'user.email=school-of-release@localhost'];
+  return git(...author, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge').trim();
+}
+
+export const fileAt = (sha: string, path: string) => git('show', `${sha}:${path}`);
 export const isShallow = () => git('rev-parse', '--is-shallow-repository').trim() === 'true';
 
 /** `from` 이후 `to` 까지 바뀐 파일. 이름을 바꾼 파일은 옛 경로와 새 경로가 모두 나온다. */

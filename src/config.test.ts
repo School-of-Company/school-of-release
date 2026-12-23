@@ -9,6 +9,7 @@ test('빠진 값에 기본값을 넣는다', () => {
     branches: {},
     checklist: [],
     comment: false,
+    ci: [],
   });
 });
 
@@ -34,6 +35,8 @@ test.each([
   ['scheme: semver\nbump: { feat: big }', '`bump.feat`'],
   ['scheme: calver\nnotes: table', '`notes`'],
   ['scheme: calver\ncomment: "yes"', '`comment`'],
+  ['scheme: calver\nci: CI', '`ci`'],
+  ['scheme: calver\nci: [""]', '`ci`'],
   ['scheme: calver\nbranches: { from: main, to: main }', '`branches`'],
   ['scheme: calver\nremind:', '`remind`'],
   ['scheme: calver\nremind: {}', '`remind`'],

@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import * as core from '@actions/core';
 import { context } from '@actions/github';
 import { calver } from './calver.ts';
+import { readChecks } from './checks.ts';
 import { findWarnings, missingWarning } from './checklist.ts';
 import type { Commit } from './commits.ts';
 import type { Config } from './config.ts';
@@ -57,8 +59,8 @@ function notesFor(config: Config, changes: Changes, version: string, previous?: 
   });
 }
 
-/** 이미 열린 릴리스 PR의 주소. */
-export async function openedPull({ octokit, branches: { from, to } }: Target): Promise<string | undefined> {
+/** 이미 열린 릴리스 PR. */
+export async function openedPull({ octokit, branches: { from, to } }: Target) {
   if (!from) return;
   const { data } = await octokit.rest.pulls.list({
     ...context.repo,
@@ -66,7 +68,7 @@ export async function openedPull({ octokit, branches: { from, to } }: Target): P
     head: `${context.repo.owner}:${from}`,
     base: to,
   });
-  return data[0]?.html_url;
+  return data[0];
 }
 
 /** `from` 에서 `to` 로 가는 릴리스 PR을 연다. 제목과 노트는 PR이 열리면서 시작되는 미리보기가 채운다. */
@@ -76,7 +78,7 @@ export async function openPull(target: Target): Promise<string | undefined> {
   if (!from) throw new Error('릴리스 PR을 열려면 설정에 `branches.from`을 적어야 합니다.');
   const opened = await openedPull(target);
   if (opened) {
-    core.info(`이미 열린 릴리스 PR이 있어 건너뜁니다: ${opened}`);
+    core.info(`이미 열린 릴리스 PR이 있어 건너뜁니다: ${opened.html_url}`);
     return;
   }
   if (commitsBetween(`origin/${to}`, `origin/${from}`).length === 0) {
@@ -93,8 +95,11 @@ export async function openPull(target: Target): Promise<string | undefined> {
   return pull.html_url;
 }
 
-/** 릴리스 PR의 제목과 본문을 다음 버전과 노트로 채운다. */
-export async function preview(target: Target, pullNumber: number): Promise<void> {
+/**
+ * 릴리스 PR의 제목과 본문을 다음 버전과 노트로 채운다.
+ * `merge` 는 PR을 머지했을 때의 커밋이고, 첫 부모가 지금의 `to` 브랜치다.
+ */
+export async function preview(target: Target, pullNumber: number, merge = 'HEAD'): Promise<void> {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
   const pull_number = pullNumber;
@@ -108,11 +113,11 @@ export async function preview(target: Target, pullNumber: number): Promise<void>
 
   const tags = listTags();
   const previous = latestTag(scheme, tags);
-  // HEAD 는 PR을 머지했을 때의 커밋이고, 첫 부모가 지금의 `to` 브랜치다.
-  const changes = await changesBetween(target, previous ?? 'HEAD^1', 'HEAD');
-  // 아래 둘은 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
-  const missing = missingWarning(commitsMissingFrom('HEAD^2', 'HEAD^1'), { from: pull.head.ref, to: branches.to });
-  changes.risk = riskLine({ ...changes, checklist: changes.warnings, hasMissing: missing.length > 0 });
+  const changes = await changesBetween(target, previous ?? `${merge}^1`, merge);
+  // 아래 셋은 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
+  const missing = missingWarning(commitsMissingFrom(`${merge}^2`, `${merge}^1`), { from: pull.head.ref, to: branches.to });
+  const checks = await readChecks(pull.head.sha);
+  changes.risk = riskLine({ ...changes, checklist: changes.warnings, hasMissing: missing.length > 0, checks });
   changes.warnings.unshift(...missing);
   const version = nextVersion({
     scheme,
@@ -127,6 +132,8 @@ export async function preview(target: Target, pullNumber: number): Promise<void>
   const body = writeNotes(oldBody, marker, notesFor(config, changes, version, previous));
   if (pull.title !== version || oldBody !== body) {
     await octokit.rest.pulls.update({ ...context.repo, pull_number, title: version, body });
+    // 먼저 읽은 실행이 늦게 쓰면 낡은 결과가 남는다. 쓰는 동안 체크가 끝났으면 다시 쓴다.
+    if (!isDeepStrictEqual(await readChecks(pull.head.sha), checks)) return preview(target, pullNumber, merge);
   }
   core.info(`다음 버전: ${version}${requested ? ' (직접 지정)' : ''}, 이전 버전: ${previous ?? '없음'}`);
 }

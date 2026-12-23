@@ -4,6 +4,12 @@ inputs:
   token:
     description: PR과 Release를 고칠 때 쓰는 토큰
     default: ${{ github.token }}
+  check_token:
+    description: 체크 결과를 읽을 때 쓰는 토큰. `checks: read` 권한이 필요하다
+    default: ${{ github.token }}
+  check_run_id:
+    description: 이 job의 체크 번호. 봇 자신의 체크를 빼는 데 쓴다
+    default: ${{ job.check_run_id }}
   version:
     description: 버튼으로 릴리스할 때 직접 정할 버전. 비우면 자동으로 계산한다
   discord_webhook:
