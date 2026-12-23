@@ -4,7 +4,7 @@ import { riskLine } from './risk.ts';
 const commit = (subject: string, extra = {}) => ({ sha: 'a', subject, body: '', isMerge: false, ...extra });
 const commits = (count: number, extra = {}) => Array.from({ length: count }, () => commit('fix(a): 가', extra));
 const risk = (overrides = {}) =>
-  riskLine({ commits: commits(1), fileCount: 1, checklist: [], hasMissing: false, ...overrides });
+  riskLine({ commits: commits(1), fileCount: 1, checklist: [], hasMissing: false, hasChangedMigration: false, hasRiskyMigration: false, ...overrides });
 
 test.each([
   ['이유가 없으면 초록', {}, '🟢 **특이 사항이 없습니다**: 점검한 항목에 해당하는 변경이 없습니다'],
@@ -13,6 +13,8 @@ test.each([
   ['호환성이 깨지면 하나여도 빨강', { commits: [commit('feat(a)!: 가')] }, '🔴 **주의해서 릴리스하세요**: 호환성이 깨지는 변경'],
   ['본문의 BREAKING CHANGE도 읽는다', { commits: [commit('feat: 가', { body: 'BREAKING CHANGE: 나' })] }, '🔴 **주의해서 릴리스하세요**: 호환성이 깨지는 변경'],
   ['긴급 수정이 빠지면 하나여도 빨강', { hasMissing: true }, '🔴 **주의해서 릴리스하세요**: 빠진 긴급 수정'],
+  ['배포한 마이그레이션이 바뀌면 하나여도 빨강', { hasChangedMigration: true }, '🔴 **주의해서 릴리스하세요**: 배포한 마이그레이션 변경'],
+  ['위험한 마이그레이션 하나면 노랑', { hasRiskyMigration: true }, '🟡 **확인하고 릴리스하세요**: 이전 버전과 맞지 않는 마이그레이션'],
   ['여러 줄 문구도 한 줄로 적는다', { checklist: ['DB\n포함\n'] }, '🟡 **확인하고 릴리스하세요**: DB 포함'],
 ])('%s', (_, overrides, expected) => {
   expect(risk(overrides)).toBe(expected);
