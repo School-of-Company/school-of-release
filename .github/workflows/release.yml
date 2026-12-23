@@ -12,6 +12,9 @@ on:
       discord_webhook:
         description: 릴리스 결과를 보낼 Discord 웹훅 주소
         required: false
+      app_private_key:
+        description: 팀 GitHub App의 비공개 키. 비우면 기본 토큰을 쓴다
+        required: false
     outputs:
       version:
         description: 릴리스한 버전 (예 1.4.0). 릴리스하지 않았으면 비어 있다
@@ -28,11 +31,14 @@ on:
 
 jobs:
   release:
-    # fork 의 PR과 머지하지 않고 닫은 PR은 처음부터 실행하지 않는다.
+    # fork 의 PR, 머지하지 않고 닫은 PR, 이미 닫힌 PR의 수정은 처음부터 실행하지 않는다.
+    # App 토큰으로 고친 PR은 이벤트를 다시 만들기 때문에 봇이 고친 것도 뺀다.
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action != 'closed' || github.event.pull_request.merged))
+      (github.event.action == 'closed' && github.event.pull_request.merged ||
+      github.event.action != 'closed' && github.event.pull_request.state == 'open') &&
+      !(github.event.action == 'edited' && github.event.sender.type == 'Bot'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -42,6 +48,8 @@ jobs:
     concurrency:
       group: school-of-release-${{ github.event.action != 'closed' && github.event.pull_request.number || 'publish' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+    env:
+      HAS_APP: ${{ secrets.app_private_key != '' }}
     outputs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
@@ -54,9 +62,18 @@ jobs:
           ref: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || '' }}
           fetch-depth: 0
           persist-credentials: false
+      - id: app
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.SCHOOL_OF_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.app_private_key }}
+          permission-contents: write
+          permission-pull-requests: write
       # v1 태그를 만들 때 @v1 로 바꾼다.
       - id: release
         uses: School-of-Company/school-of-release@main
         with:
+          token: ${{ steps.app.outputs.token || github.token }}
           version: ${{ inputs.version }}
           discord_webhook: ${{ secrets.discord_webhook }}

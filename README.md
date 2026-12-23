@@ -43,7 +43,20 @@ jobs:
       version: ${{ inputs.version }}
     secrets:
       discord_webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      app_private_key: ${{ secrets.SCHOOL_OF_RELEASE_PRIVATE_KEY }}
 ```
+
+시크릿은 둘 다 없어도 됩니다. Discord 웹훅이 없으면 알리지 않고, App 키가 없으면 기본 토큰을 씁니다.
+
+### 팀 GitHub App 연결하기
+
+App을 연결하면 PR과 Release를 App 이름으로 작성하고, 봇이 만든 태그와 PR이 다른 workflow를 실행합니다.
+
+1. 조직 설정의 **Developer settings → GitHub Apps**에서 App을 만듭니다. Webhook은 끄고, Repository permissions에서 **Contents**와 **Pull requests**만 **Read and write**로 정합니다.
+2. App의 비공개 키를 만들고, **릴리스할 레포에만** App을 설치합니다.
+3. App의 Client ID를 변수 `SCHOOL_OF_RELEASE_CLIENT_ID`로, 비공개 키를 시크릿 `SCHOOL_OF_RELEASE_PRIVATE_KEY`로 등록합니다. 공개 레포는 조직에 한 번만 등록하면 됩니다. 무료 플랜에서는 조직의 값을 비공개 레포에서 읽지 못하므로 비공개 레포는 레포마다 등록합니다.
+
+이 키를 읽을 수 있는 workflow는 App을 설치한 모든 레포를 고칠 수 있습니다.
 
 ## 릴리스하기
 
@@ -100,8 +113,8 @@ checklist:
 
 ## 알아둘 점
 
-- **태그로 시작하는 배포는 자동으로 실행되지 않습니다.** GitHub 기본 토큰으로 만든 태그는 다른 workflow를 실행하지 못합니다. `needs: release`로 배포 job을 이어 붙이고 `needs.release.outputs.tag`를 쓰세요. `main` push로 시작하는 배포는 그대로 실행됩니다.
-- **PR 제목 검사가 필수 체크라면 릴리스 PR을 검사에서 빼야 합니다.** 봇이 제목을 고쳐도 검사가 다시 실행되지 않아 머지가 막힙니다.
+- **App을 연결하지 않으면 태그로 시작하는 배포가 자동으로 실행되지 않습니다.** GitHub 기본 토큰으로 만든 태그는 다른 workflow를 실행하지 못합니다. `needs: release`로 배포 job을 이어 붙이고 `needs.release.outputs.tag`를 쓰세요. `main` push로 시작하는 배포는 그대로 실행됩니다.
+- **PR 제목 검사가 필수 체크라면 릴리스 PR을 검사에서 빼야 합니다.** 버전만 적힌 제목은 `[scope] 설명` 형식이 아니라서 머지가 막힙니다.
 - **실패한 릴리스는 그대로 다시 실행하면 됩니다.** 같은 커밋에 버전이 두 번 생기지 않습니다.
 
 ## 개발
