@@ -34286,7 +34286,7 @@ function parseConfig(text) {
       }
     }
   };
-  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "health"]);
+  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "health", "remind"]);
   if (raw.version !== 1) problems.push("`version`: 1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   if (raw.scheme !== "calver" && raw.scheme !== "semver") {
     problems.push("`scheme`: calver \uB610\uB294 semver\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
@@ -34366,11 +34366,26 @@ function parseConfig(text) {
     }
     health = { url, minutes };
   }
+  const { remind: remind2 } = raw;
+  if (remind2 !== void 0) {
+    if (!isFields(remind2) || remind2.pulls === void 0 && remind2.days === void 0) {
+      problems.push("`remind`: `pulls`\uC640 `days` \uC911 \uD558\uB098 \uC774\uC0C1\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+    }
+    if (isFields(remind2)) {
+      checkKeys(remind2, ["pulls", "days"], "remind.");
+      for (const key of ["pulls", "days"]) {
+        const value = remind2[key];
+        if (value !== void 0 && !(Number.isInteger(value) && value > 0)) {
+          problems.push(`\`remind.${key}\`: 1 \uC774\uC0C1\uC758 \uC815\uC218\uC5EC\uC57C \uD569\uB2C8\uB2E4.`);
+        }
+      }
+    }
+  }
   if (problems.length > 0) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { notes, branches, checklist, comment, ...health && { health } };
+  const common = { notes, branches, checklist, comment, health, remind: remind2 };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
@@ -34407,7 +34422,7 @@ var listTags = () => lines(git("tag", "--list"));
 var tagsAt = (sha) => lines(git("for-each-ref", "--format=%(refname:short) %(objectname) %(*objectname)", "refs/tags")).map((line) => line.split(" ")).filter(([, ...objects]) => objects.includes(sha)).map(([tag = ""]) => tag);
 var commitsBetween = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", `${from}..${to}`));
 var commitsMissingFrom = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", "--no-merges", "--cherry-pick", "--right-only", `${from}...${to}`));
-var oldestDate = (from, to) => new Date(Math.min(...lines(git("log", "--format=%ct", `${from}..${to}`)).map(Number)) * 1e3);
+var oldestDate = (from, to, ...options) => new Date(Math.min(...lines(git("log", "--format=%ct", ...options, `${from}..${to}`)).map(Number)) * 1e3);
 var isMergeCommit = (sha) => git("log", "-1", "--format=%P", sha).trim().includes(" ");
 var isShallow = () => git("rev-parse", "--is-shallow-repository").trim() === "true";
 var filesBetween = (from, to) => git("diff", "-z", "--name-only", "--no-renames", `${from}...${to}`).split("\0").filter(Boolean);
@@ -34694,17 +34709,23 @@ function notesFor(config, changes, version, previous) {
     }
   });
 }
-async function openPull({ octokit, branches }) {
-  const { from, to } = branches;
-  if (!from) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \uC124\uC815\uC5D0 `branches.from`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
-  const { data: opened } = await octokit.rest.pulls.list({
+async function openedPull({ octokit, branches: { from, to } }) {
+  if (!from) return;
+  const { data } = await octokit.rest.pulls.list({
     ...context2.repo,
     state: "open",
     head: `${context2.repo.owner}:${from}`,
     base: to
   });
-  if (opened[0]) {
-    info(`\uC774\uBBF8 \uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC774 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4: ${opened[0].html_url}`);
+  return data[0]?.html_url;
+}
+async function openPull(target) {
+  const { octokit, branches } = target;
+  const { from, to } = branches;
+  if (!from) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \uC124\uC815\uC5D0 `branches.from`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  const opened = await openedPull(target);
+  if (opened) {
+    info(`\uC774\uBBF8 \uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC774 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4: ${opened}`);
     return;
   }
   if (commitsBetween(`origin/${to}`, `origin/${from}`).length === 0) {
@@ -34794,6 +34815,48 @@ async function publish(target, sha, source) {
     pulls: changes.pulls.map(({ number }) => number),
     warnings: changes.warnings
   };
+}
+
+// src/remind.ts
+var DAY = 24 * 60 * 60 * 1e3;
+var isDue = ({ pulls = Infinity, days = Infinity }, waiting) => waiting.pulls >= pulls || waiting.days >= days;
+function reminderMessage(repo, { pulls, commits, days }, url) {
+  const waiting = pulls > 0 ? `PR\uC774 ${pulls}\uAC1C` : `\uCEE4\uBC0B\uC774 ${commits}\uAC1C`;
+  return `\u23F0 **${repo}** \uB9B4\uB9AC\uC2A4\uB97C \uAE30\uB2E4\uB9AC\uB294 ${waiting} \uC788\uC2B5\uB2C8\uB2E4. \uAC00\uC7A5 \uC624\uB798\uB41C \uBCC0\uACBD\uC740 ${days}\uC77C \uC804\uC785\uB2C8\uB2E4.
+${url}`;
+}
+async function findReminder(target, limits) {
+  const { octokit, config, branches } = target;
+  const { from, to } = branches;
+  const base = from ? to : latestTag(schemeOf(config), listTags());
+  if (!base) {
+    info("\uC544\uC9C1 \uB9B4\uB9AC\uC2A4\uD55C \uBC84\uC804\uC774 \uC5C6\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4.");
+    return;
+  }
+  const head = from ?? to;
+  const range = [from ? `origin/${base}` : base, `origin/${head}`];
+  const commits = commitsBetween(...range);
+  const changes = commits.filter(({ isMerge }) => !isMerge);
+  if (changes.length === 0) {
+    info("\uB9B4\uB9AC\uC2A4\uB97C \uAE30\uB2E4\uB9AC\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    return;
+  }
+  const oldest = oldestDate(...range, "--no-merges");
+  const synced = from ? { from: to, to: from } : { to };
+  const waiting = {
+    pulls: pullsInRange(await closedPulls(octokit, oldest), commits, synced).length,
+    commits: changes.length,
+    days: Math.max(0, Math.floor((Date.now() - oldest.getTime()) / DAY))
+  };
+  info(`\uB9B4\uB9AC\uC2A4\uB97C \uAE30\uB2E4\uB9AC\uB294 PR ${waiting.pulls}\uAC1C, \uCEE4\uBC0B ${waiting.commits}\uAC1C, \uAC00\uC7A5 \uC624\uB798\uB41C \uBCC0\uACBD ${waiting.days}\uC77C \uC804`);
+  if (!isDue(limits, waiting)) {
+    info("\uC54C\uB9BC \uAE30\uC900\uBCF4\uB2E4 \uC801\uC5B4 \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    return;
+  }
+  const { owner, repo } = context2.repo;
+  const opened = await openedPull(target);
+  const url = opened ?? `${context2.serverUrl}/${owner}/${repo}/compare/${base}...${head}`;
+  return reminderMessage(repo, waiting, url);
 }
 
 // src/revert.ts
@@ -34917,6 +34980,17 @@ var openReleasePull = (config) => notifyFailure("\uB9B4\uB9AC\uC2A4 PR \uC5F4\uA
   if (url) await notify(webhookUrl(), `\u{1F4E6} **${context2.repo.repo}** \uB9B4\uB9AC\uC2A4 PR\uC774 \uC5F4\uB838\uC2B5\uB2C8\uB2E4
 ${url}`);
 });
+var remind = (config, limits) => notifyFailure("\uB9B4\uB9AC\uC2A4 \uBC00\uB9BC \uD655\uC778", async () => {
+  const message = await findReminder(targetOf(config, releaseBranch(config)), limits);
+  if (!message) return;
+  const webhook = webhookUrl();
+  if (!webhook) return warning("\uB9B4\uB9AC\uC2A4\uAC00 \uBC00\uB838\uC9C0\uB9CC Discord \uC6F9\uD6C5\uC774 \uC5C6\uC5B4 \uC54C\uB9AC\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+  await notify(webhook, message);
+});
+function onSchedule() {
+  const config = readConfig();
+  return config.remind ? remind(config, config.remind) : openReleasePull(config);
+}
 var releaseBranch = (config) => config.branches.to ?? context2.payload.repository?.default_branch ?? context2.ref.replace("refs/heads/", "");
 async function onPullRequest(pull) {
   const { owner, repo } = context2.repo;
@@ -34968,7 +35042,7 @@ async function run() {
   if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);
   if (context2.eventName === "workflow_dispatch") return onButton();
   if (context2.eventName === "workflow_run") return onDeploy(context2.payload.workflow_run);
-  if (context2.eventName === "schedule") return openReleasePull(readConfig());
+  if (context2.eventName === "schedule") return onSchedule();
   throw new Error(`\`${context2.eventName}\` \uC774\uBCA4\uD2B8\uB294 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
 }
 run().catch((error2) => setFailed(error2 instanceof Error ? error2.message : String(error2)));
