@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { NotesStyle } from './config.ts';
 import { type PullRequest, pullsInRange, renderNotes } from './notes.ts';
+import { TEXTS } from './texts.ts';
 
 const pull = (number: number, title: string, extra: Partial<PullRequest> = {}): PullRequest => ({
   number, title, author: 'hamin', mergeSha: `m${number}`, head: 'feat/a', base: 'develop', ...extra,
@@ -22,7 +23,7 @@ const commits = [
   commit('a', 'fix(user): 로그인 오류 수정'),
 ];
 const render = (style: NotesStyle, overrides = {}) =>
-  renderNotes({ style, pulls, commits, warnings: [], compareUrl: 'https://example.com', ...overrides });
+  renderNotes({ style, pulls, commits, warnings: [], compareUrl: 'https://example.com', ...overrides }, TEXTS.ko);
 const LINK = '\n\n[이전 버전과 비교](https://example.com)';
 
 test('scope: PR 제목의 영역별로 묶고 영역이 없으면 맨 아래에 둔다', () => {

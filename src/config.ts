@@ -3,6 +3,7 @@ import { parseFormat } from './calver.ts';
 
 export type Level = 'major' | 'minor' | 'patch';
 export type NotesStyle = 'scope' | 'type' | 'list' | 'summary';
+export type Language = 'ko' | 'en';
 
 /** 켜고 끄기만 하는 기능과 기본값. */
 const SWITCHES = {
@@ -24,6 +25,8 @@ const SWITCHES = {
 
 interface CommonConfig extends Record<keyof typeof SWITCHES, boolean> {
   notes: NotesStyle;
+  /** 봇이 GitHub와 Discord에 쓰는 문구의 언어. */
+  language: Language;
   /** `from` 이 없으면 수동 릴리스만 쓴다. `to` 가 없으면 레포의 기본 브랜치다. */
   branches: { from?: string; to?: string };
   checklist: { paths: string[]; note: string }[];
@@ -41,6 +44,7 @@ export type Config = CommonConfig &
   ({ scheme: 'calver'; format: string } | { scheme: 'semver'; bump: Map<string, Level> });
 
 const NOTES: readonly string[] = ['scope', 'type', 'list', 'summary'];
+const LANGUAGES: readonly string[] = ['ko', 'en'];
 const LEVELS: readonly string[] = ['major', 'minor', 'patch'];
 /** 확인하는 동안 Actions 시간을 쓰고, 공용 workflow 는 10분이 지나면 멈춘다. */
 const MAX_HEALTH_MINUTES = 5;
@@ -71,7 +75,8 @@ export function parseConfig(text: string): Config {
   };
 
   checkKeys(raw, [
-    ...['version', 'scheme', 'format', 'bump', 'notes', 'branches', 'checklist', 'ci', 'deploy', 'health', 'remind'],
+    ...['version', 'scheme', 'format', 'bump', 'notes', 'language', 'branches', 'checklist'],
+    ...['ci', 'deploy', 'health', 'remind'],
     ...Object.keys(SWITCHES),
   ]);
   if (raw.version !== 1) problems.push('`version`: 1이어야 합니다.');
@@ -81,6 +86,11 @@ export function parseConfig(text: string): Config {
 
   const notes = raw.notes ?? 'scope';
   if (!NOTES.includes(notes as string)) problems.push(`\`notes\`: ${NOTES.join(', ')} 중 하나여야 합니다.`);
+
+  const language = raw.language ?? 'ko';
+  if (!LANGUAGES.includes(language as string)) {
+    problems.push(`\`language\`: ${LANGUAGES.join(', ')} 중 하나여야 합니다.`);
+  }
 
   const format = raw.format ?? 'YYYYMMDD.N';
   if (raw.scheme === 'semver' && raw.format !== undefined) {
@@ -203,7 +213,7 @@ export function parseConfig(text: string): Config {
     throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
   }
 
-  const common = { ...switches, notes, branches, checklist, ci, deploy, health, remind } as CommonConfig;
+  const common = { ...switches, notes, language, branches, checklist, ci, deploy, health, remind } as CommonConfig;
   return raw.scheme === 'calver'
     ? { ...common, scheme: 'calver', format: format as string }
     : { ...common, scheme: 'semver', bump };

@@ -23,6 +23,7 @@ import { botVersionIn, writeNotes } from './pr-body.ts';
 import { riskLine } from './risk.ts';
 import { latestTag, type Scheme } from './scheme.ts';
 import { semver } from './semver.ts';
+import { TEXTS } from './texts.ts';
 import { nextVersion, versionFromTitle } from './version.ts';
 
 export interface Target {
@@ -48,7 +49,7 @@ async function changesBetween(
   to: string,
 ): Promise<Changes> {
   const commits = commitsBetween(from, to);
-  if (commits.length === 0) throw new Error('릴리스할 변경이 없습니다.');
+  if (commits.length === 0) throw new Error(TEXTS[config.language].errors.noChanges);
   const files = filesBetween(from, to);
   return {
     commits,
@@ -60,13 +61,8 @@ async function changesBetween(
 
 function notesFor(config: Config, changes: Changes, version: string, previous?: string): string {
   const { owner, repo } = context.repo;
-  return renderNotes({
-    style: config.notes,
-    ...changes,
-    ...(previous && {
-      compareUrl: `${context.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`,
-    }),
-  });
+  const compareUrl = previous && `${context.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`;
+  return renderNotes({ style: config.notes, ...changes, ...(compareUrl && { compareUrl }) }, TEXTS[config.language]);
 }
 
 /** 이미 열린 릴리스 PR. */
@@ -83,9 +79,10 @@ export async function openedPull({ octokit, branches: { from, to } }: Target) {
 
 /** `from` 에서 `to` 로 가는 릴리스 PR을 연다. 제목과 노트는 PR이 열리면서 시작되는 미리보기가 채운다. */
 export async function openPull(target: Target): Promise<string | undefined> {
-  const { octokit, branches } = target;
+  const { octokit, config, branches } = target;
   const { from, to } = branches;
-  if (!from) throw new Error('릴리스 PR을 열려면 설정에 `branches.from`을 적어야 합니다.');
+  const texts = TEXTS[config.language];
+  if (!from) throw new Error(texts.errors.noFrom);
   const opened = await openedPull(target);
   if (opened) {
     core.info(`이미 열린 릴리스 PR이 있어 건너뜁니다: ${opened.html_url}`);
@@ -99,7 +96,7 @@ export async function openPull(target: Target): Promise<string | undefined> {
     ...context.repo,
     head: from,
     base: to,
-    title: `${from} → ${to} 릴리스`,
+    title: texts.pull.title(from, to),
   });
   core.info(`릴리스 PR: ${pull.html_url}`);
   return pull.html_url;
@@ -112,6 +109,7 @@ export async function openPull(target: Target): Promise<string | undefined> {
 export async function preview(target: Target, pullNumber: number, merge = 'HEAD'): Promise<void> {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
+  const texts = TEXTS[config.language];
   const pull_number = pullNumber;
   // 이벤트가 생긴 뒤에 사람이 고쳤을 수 있어 최신 내용을 다시 읽는다.
   const { data: pull } = await octokit.rest.pulls.get({ ...context.repo, pull_number });
@@ -119,7 +117,7 @@ export async function preview(target: Target, pullNumber: number, merge = 'HEAD'
   if (pull.state === 'closed') return core.info('이미 닫힌 PR이라 건너뜁니다.');
   const oldBody = pull.body ?? '';
   const botVersion = botVersionIn(oldBody);
-  const requested = versionFromTitle(scheme, pull.title, botVersion);
+  const requested = versionFromTitle(scheme, pull.title, texts, botVersion);
 
   const tags = listTags();
   const previous = latestTag(scheme, tags);
@@ -127,32 +125,32 @@ export async function preview(target: Target, pullNumber: number, merge = 'HEAD'
   const changes = await changesBetween(target, base, merge);
   // 아래는 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
   const missing = config.hotfix
-    ? missingWarning(commitsMissingFrom(`${merge}^2`, `${merge}^1`), { from: pull.head.ref, to: branches.to })
+    ? missingWarning(commitsMissingFrom(`${merge}^2`, `${merge}^1`), { from: pull.head.ref, to: branches.to }, texts)
     : [];
-  const migrations = checkMigrations(config.migration ? migrationChanges(base, merge) : []);
-  const migrationNotes = migrationWarnings(migrations);
+  const migrations = checkMigrations(config.migration ? migrationChanges(base, merge) : [], texts);
+  const migrationNotes = migrationWarnings(migrations, texts);
   // 체크 결과는 위험도에만 나온다.
-  const currentChecks = async () => (config.risk && config.checks ? readChecks(pull.head.sha) : undefined);
+  const currentChecks = async () => (config.risk && config.checks ? readChecks(pull.head.sha, texts) : undefined);
   const checks = await currentChecks();
   if (config.risk) {
-    changes.risk = riskLine({
-      commits: changes.commits,
-      fileCount: changes.files.length,
-      checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
-      hasMissing: missing.length > 0,
-      checks,
-      hasChangedMigration: migrations.changed.length > 0,
-      hasRiskyMigration: migrations.risky.length > 0,
-    });
+    changes.risk = riskLine(
+      {
+        commits: changes.commits,
+        fileCount: changes.files.length,
+        checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
+        hasMissing: missing.length > 0,
+        checks,
+        hasChangedMigration: migrations.changed.length > 0,
+        hasRiskyMigration: migrations.risky.length > 0,
+      },
+      texts,
+    );
   }
   changes.warnings.unshift(...missing, ...migrationNotes);
-  const version = nextVersion({
-    scheme,
-    tags,
-    commits: changes.commits,
-    now: new Date(),
-    ...(requested && { requested }),
-  });
+  const version = nextVersion(
+    { scheme, tags, commits: changes.commits, now: new Date(), ...(requested && { requested }) },
+    texts,
+  );
 
   // 사람이 정한 버전은 봇이 쓴 것으로 적지 않는다. 적으면 다음 실행에서 계산한 값으로 덮어쓴다.
   const marker = requested ? (botVersion ?? 'none') : version;
@@ -185,18 +183,19 @@ type Source = { pullNumber: number } | { requested?: string };
 export async function publish(target: Target, sha: string, source: Source): Promise<Released> {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
+  const texts = TEXTS[config.language];
   const pull =
     'pullNumber' in source
       ? (await octokit.rest.pulls.get({ ...context.repo, pull_number: source.pullNumber })).data
       : undefined;
   const requested = pull
-    ? versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? ''))
+    ? versionFromTitle(scheme, pull.title, texts, botVersionIn(pull.body ?? ''))
     : (source as { requested?: string }).requested;
 
   const tags = listTags();
   const existing = latestTag(scheme, tagsAt(sha));
   if (existing && requested && requested !== existing) {
-    throw new Error(`이 커밋은 이미 \`${existing}\`(으)로 릴리스되어 \`${requested}\`(으)로 다시 릴리스할 수 없습니다.`);
+    throw new Error(texts.errors.released(existing, requested));
   }
   const previous = latestTag(scheme, tags, existing);
 
@@ -215,8 +214,8 @@ export async function publish(target: Target, sha: string, source: Source): Prom
     : await changesBetween(target, previous ?? `${sha}^1`, to);
   const version =
     existing ??
-    nextVersion({ scheme, tags, commits: changes.commits, now: new Date(), ...(requested && { requested }) });
-  const notes = isFirstManual ? '첫 릴리스입니다.' : notesFor(config, changes, version, previous);
+    nextVersion({ scheme, tags, commits: changes.commits, now: new Date(), ...(requested && { requested }) }, texts);
+  const notes = isFirstManual ? texts.notes.first : notesFor(config, changes, version, previous);
   const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== undefined });
   core.info(`릴리스: ${version} ${url}`);
 

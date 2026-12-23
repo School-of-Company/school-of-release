@@ -1,12 +1,11 @@
 import type { CheckSummary } from './checks.ts';
 import { type Commit, parseChanges } from './commits.ts';
-import { BREAKING } from './notes.ts';
+import type { Texts } from './texts.ts';
 
 const LARGE_COMMITS = 50;
 const LARGE_FILES = 100;
 
-/** 릴리스를 얼마나 조심해야 하는지와 그 이유를 한 줄로 적는다. */
-export function riskLine(input: {
+interface RiskInput {
   commits: Commit[];
   fileCount: number;
   /** 위험도에 세는 점검표 문구. */
@@ -18,25 +17,28 @@ export function riskLine(input: {
   hasChangedMigration: boolean;
   /** 새 마이그레이션에 이전 버전과 맞지 않는 변경이 있다. */
   hasRiskyMigration: boolean;
-}): string {
+}
+
+/** 릴리스를 얼마나 조심해야 하는지와 그 이유를 한 줄로 적는다. */
+export function riskLine(input: RiskInput, { risk: t }: Texts): string {
   const isBreaking = input.commits.flatMap(parseChanges).some(({ breaking }) => breaking);
   const count = input.commits.filter(({ isMerge }) => !isMerge).length;
   const isLarge = count >= LARGE_COMMITS || input.fileCount >= LARGE_FILES;
   const reasons = [
-    ...(isBreaking ? [BREAKING] : []),
-    ...(input.hasMissing ? ['빠진 긴급 수정'] : []),
+    ...(isBreaking ? [t.breaking] : []),
+    ...(input.hasMissing ? [t.missing] : []),
     ...(input.checks?.reasons ?? []),
-    ...(input.hasChangedMigration ? ['배포한 마이그레이션 변경'] : []),
-    ...(input.hasRiskyMigration ? ['이전 버전과 맞지 않는 마이그레이션'] : []),
+    ...(input.hasChangedMigration ? [t.changedMigration] : []),
+    ...(input.hasRiskyMigration ? [t.riskyMigration] : []),
     ...input.checklist.map((note) => note.trim().replace(/\s+/g, ' ')),
-    ...(isLarge ? [`큰 변경(커밋 ${count}개, 파일 ${input.fileCount}개)`] : []),
+    ...(isLarge ? [t.large(count, input.fileCount)] : []),
   ];
-  if (reasons.length === 0) return '🟢 **특이 사항이 없습니다**: 점검한 항목에 해당하는 변경이 없습니다';
+  if (reasons.length === 0) return t.none;
   const isHigh =
     isBreaking ||
     input.hasMissing ||
     input.checks?.hasFailed ||
     input.hasChangedMigration ||
     reasons.length > 1;
-  return `${isHigh ? '🔴 **주의해서 릴리스하세요**' : '🟡 **확인하고 릴리스하세요**'}: ${reasons.join(', ')}`;
+  return `${isHigh ? t.high : t.low}: ${reasons.join(', ')}`;
 }

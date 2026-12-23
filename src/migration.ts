@@ -1,5 +1,6 @@
 import { basename } from 'node:path/posix';
 import { riskyChanges } from './sql.ts';
+import type { Texts } from './texts.ts';
 
 const VERSIONED = /(?:^|\/)db\/migration\/(?:.*\/)?V\d+(?:[._]\d+)*__[^/]*\.sql$/s;
 const REPEATABLE = /(?:^|\/)db\/migration\/(?:.*\/)?R__[^/]*\.sql$/s;
@@ -39,45 +40,39 @@ function code(path: string): string {
 /** Flyway 체크섬은 BOM과 줄바꿈 문자의 차이를 세지 않는다. */
 const linesOf = (sql: string) => sql.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\n$/, '');
 
-function changedLine({ before, after }: FileChange): string | undefined {
+function changedLine({ before, after }: FileChange, t: Texts['migration']): string | undefined {
   if (!before || !isVersioned(before.path)) return undefined;
   const isRenamed = after && basename(before.path) !== basename(after.path);
-  if (!after || (!isRenamed && !isMigration(after.path))) return `${code(before.path)}: 삭제`;
+  if (!after || (!isRenamed && !isMigration(after.path))) return `${code(before.path)}: ${t.deleted}`;
   // Flyway 는 폴더를 비교하지 않으므로 이름과 내용이 같은 이동은 문제가 아니다.
   if (!isRenamed && linesOf(before.sql) === linesOf(after.sql)) return undefined;
   const paths = before.path === after.path ? [before.path] : [before.path, after.path];
-  return `${paths.map(code).join(' → ')}: ${isRenamed ? '이름 변경' : '수정'}`;
+  return `${paths.map(code).join(' → ')}: ${isRenamed ? t.renamed : t.modified}`;
 }
 
-export function checkMigrations(changes: FileChange[]): MigrationCheck {
+export function checkMigrations(changes: FileChange[], { migration: t }: Texts): MigrationCheck {
   const added = changes
     .filter(({ before }) => !before || !isMigration(before.path))
     .flatMap(({ after }) => (after && isMigration(after.path) ? [after] : []))
     .sort((a, b) => basename(a.path).localeCompare(basename(b.path), 'en', { numeric: true }));
   return {
-    changed: changes.map(changedLine).filter((line) => line !== undefined),
-    risky: [...riskyChanges(added)].map(([path, reasons]) => `${code(path)}: ${[...reasons].join(', ')}`),
+    changed: changes.map((change) => changedLine(change, t)).filter((line) => line !== undefined),
+    risky: [...riskyChanges(added, t)].map(([path, reasons]) => `${code(path)}: ${[...reasons].join(', ')}`),
   };
 }
 
-const list = (title: string, lines: string[]) =>
+const list = (title: string, lines: string[], t: Texts) =>
   lines.length === 0
     ? []
     : [
         [
           title,
           ...lines.slice(0, MAX_FILES).map((line) => `  - ${line}`),
-          ...(lines.length > MAX_FILES ? [`  - 외 ${lines.length - MAX_FILES}개`] : []),
+          ...(lines.length > MAX_FILES ? [`  - ${t.more(lines.length - MAX_FILES)}`] : []),
         ].join('\n'),
       ];
 
-export const migrationWarnings = ({ changed, risky }: MigrationCheck): string[] => [
-  ...list(
-    `이미 배포한 마이그레이션 파일 ${changed.length}개가 바뀌었습니다. Flyway 검증에 실패해 서버가 시작되지 않을 수 있습니다. 원래대로 되돌리고 새 파일을 추가하세요.`,
-    changed,
-  ),
-  ...list(
-    `새 마이그레이션 파일 ${risky.length}개에 이전 버전과 맞지 않는 변경이 있습니다. 배포한 뒤 이전 버전으로 되돌리면 이전 코드가 오류를 낼 수 있습니다.`,
-    risky,
-  ),
+export const migrationWarnings = ({ changed, risky }: MigrationCheck, t: Texts): string[] => [
+  ...list(t.migration.changed(changed.length), changed, t),
+  ...list(t.migration.risky(risky.length), risky, t),
 ];

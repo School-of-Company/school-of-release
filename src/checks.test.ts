@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { type CheckRun, latestChecks, summarizeChecks, workflowRunKind } from './checks.ts';
+import { TEXTS } from './texts.ts';
 
 const check = (name: string, conclusion: string | null = 'success', extra: Partial<CheckRun> = {}): CheckRun => ({
   name,
@@ -53,17 +54,17 @@ test.each<[string, CheckRun[], boolean, string[]]>([
   ],
   ['실패와 실행 중', [check('a', null), check('b', 'failure')], true, ['실패한 체크(`b`)', '아직 끝나지 않은 체크(`a`)']],
 ])('%s', (_, runs, hasFailed, reasons) => {
-  expect(summarizeChecks(runs)).toEqual({ hasFailed, reasons });
+  expect(summarizeChecks(runs, TEXTS.ko)).toEqual({ hasFailed, reasons });
 });
 
 test('체크 이름이 Markdown을 깨뜨리거나 사람을 부르지 않는다', () => {
-  const { reasons } = summarizeChecks([check('a` @everyone\n## <b>', 'failure'), check('가'.repeat(200), 'failure')]);
+  const { reasons } = summarizeChecks([check('a` @everyone\n## <b>', 'failure'), check('가'.repeat(200), 'failure')], TEXTS.ko);
   expect(reasons).toEqual([`실패한 체크(\`a' @everyone ## <b>\`, \`${'가'.repeat(80)}…\`)`]);
 });
 
 test('이름은 한 번씩, 10개까지만 적는다', () => {
   const runs = Array.from({ length: 12 }, (_, index) => check(`t${index}`, 'failure'));
-  const [reason] = summarizeChecks([...runs, ...runs]).reasons;
+  const [reason] = summarizeChecks([...runs, ...runs], TEXTS.ko).reasons;
   expect(reason).toMatch(/`t9` 외 2개\)$/);
 });
 

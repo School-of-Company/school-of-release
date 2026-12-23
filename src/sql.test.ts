@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { riskyChanges } from './sql.ts';
+import { TEXTS } from './texts.ts';
 
 const NOT_NULL = '기본값 없는 `NOT NULL` 컬럼 추가';
 const reasons = (...sqls: string[]) =>
-  [...riskyChanges(sqls.map((sql, index) => ({ path: `V${index + 1}`, sql })))].map(([path, found]) => [path, ...found]);
+  [...riskyChanges(sqls.map((sql, index) => ({ path: `V${index + 1}`, sql })), TEXTS.ko.migration)].map(([path, found]) => [path, ...found]);
 
 test.each([
   ['DROP TABLE users;', '테이블 삭제'],

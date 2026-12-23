@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { commentOnPulls } from './comment.ts';
 import type { Octokit } from './github.ts';
+import { TEXTS } from './texts.ts';
 
 const warning = vi.hoisted(() => vi.fn());
 vi.mock('@actions/core', () => ({ warning }));
@@ -31,28 +32,28 @@ beforeEach(() => {
 
 test('PR마다 버전과 Release 주소를 남긴다', async () => {
   const { octokit, comments } = fake();
-  await commentOnPulls(octokit, released);
+  await commentOnPulls(octokit, released, TEXTS.ko);
   expect(Object.keys(comments)).toEqual(['1', '2', '3']);
   expect(comments[1]?.[0]).toMatch(/^이 PR은 \[v1\.0\.1\]\(https:\/\/x\/v1\.0\.1\) 릴리스에 포함되었습니다\./);
 });
 
 test('다시 실행하면 빠진 댓글만 채운다', async () => {
   const { octokit, comments } = fake();
-  await commentOnPulls(octokit, { ...released, pulls: [1] });
-  await commentOnPulls(octokit, released);
+  await commentOnPulls(octokit, { ...released, pulls: [1] }, TEXTS.ko);
+  await commentOnPulls(octokit, released, TEXTS.ko);
   expect(Object.values(comments).map(({ length }) => length)).toEqual([1, 1, 1]);
 });
 
 test('비슷한 다른 버전의 댓글은 같은 것으로 보지 않는다', async () => {
   const { octokit, comments } = fake();
-  await commentOnPulls(octokit, { ...released, version: 'v1.0.10', pulls: [1] });
-  await commentOnPulls(octokit, { ...released, pulls: [1] });
+  await commentOnPulls(octokit, { ...released, version: 'v1.0.10', pulls: [1] }, TEXTS.ko);
+  await commentOnPulls(octokit, { ...released, pulls: [1] }, TEXTS.ko);
   expect(comments[1]).toHaveLength(2);
 });
 
 test('한 PR에서 실패해도 경고만 남기고 나머지에 단다', async () => {
   const { octokit, comments } = fake({}, 2);
-  await commentOnPulls(octokit, released);
+  await commentOnPulls(octokit, released, TEXTS.ko);
   expect(Object.keys(comments)).toEqual(['1', '3']);
   expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('#2'));
 });

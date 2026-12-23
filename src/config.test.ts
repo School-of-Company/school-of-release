@@ -6,6 +6,7 @@ test('빠진 값에 기본값을 넣는다', () => {
     scheme: 'calver',
     format: 'YYYYMMDD.N',
     notes: 'scope',
+    language: 'ko',
     branches: {},
     checklist: [],
     risk: true,
@@ -18,6 +19,10 @@ test('빠진 값에 기본값을 넣는다', () => {
     ci: [],
     deploy: [],
   });
+});
+
+test('언어를 고를 수 있다', () => {
+  expect(parseConfig('version: 1\nscheme: calver\nlanguage: en').language).toBe('en');
 });
 
 test('기능마다 켜고 끌 수 있다', () => {
@@ -54,6 +59,7 @@ test.each([
   ['scheme: calver\nbump: { feat: major }', '`bump`'],
   ['scheme: semver\nbump: { feat: big }', '`bump.feat`'],
   ['scheme: calver\nnotes: table', '`notes`'],
+  ['scheme: calver\nlanguage: english', '`language`: ko, en'],
   ['scheme: calver\ncomment: "yes"', '`comment`'],
   ['scheme: calver\nrisk: off', '`risk`'],
   ['scheme: calver\nhotfix:', '`hotfix`'],
