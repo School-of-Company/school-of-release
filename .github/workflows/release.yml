@@ -45,8 +45,15 @@ jobs:
       contents: write
       pull-requests: write
     # 미리보기는 PR마다 최신 것만 남기고, 발행은 한 번에 하나씩 끝까지 실행한다.
+    # 기다리는 실행은 하나만 남으므로, 배포 알림과 일정이 기다리던 발행을 취소하지 않게 따로 둔다.
     concurrency:
-      group: school-of-release-${{ github.event.action != 'closed' && github.event.pull_request.number || 'publish' }}
+      group: >-
+        school-of-release-${{
+        github.event.action == 'closed' && 'publish' ||
+        github.event.pull_request.number ||
+        github.event.workflow_run.id ||
+        github.event_name == 'schedule' && 'schedule' ||
+        'publish' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
     env:
       HAS_APP: ${{ secrets.app_private_key != '' }}

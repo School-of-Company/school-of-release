@@ -3,6 +3,14 @@ import * as core from '@actions/core';
 /** Discord 메시지 한도는 2,000자다. */
 const MAX_LENGTH = 1_900;
 
+const RESULTS: Record<string, string> = { success: '✅ 배포 성공', cancelled: '⚪ 배포 취소' };
+
+export const deployMessage = (
+  repo: string,
+  version: string,
+  run: { name: string; conclusion: string; html_url: string },
+) => `${RESULTS[run.conclusion] ?? '❌ 배포 실패'} **${repo}** \`${version}\` (${run.name})\n${run.html_url}`;
+
 /** 알림을 보낸다. 알림 때문에 릴리스가 실패로 보이지 않도록 던지지 않고 경고만 남긴다. */
 export async function notify(webhook: string, content: string): Promise<void> {
   if (!webhook) return;
