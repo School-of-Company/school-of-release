@@ -8,7 +8,7 @@ import { isShallow, tagsAt } from './git.ts';
 import { isHealthy } from './health.ts';
 import { openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
 import { findReminder } from './remind.ts';
-import { openRevert } from './revert.ts';
+import { findNewer, openRevert } from './revert.ts';
 import { latestTag } from './scheme.ts';
 
 const CONFIG_PATH = '.github/school-of-release.yml';
@@ -137,13 +137,20 @@ async function onDeploy(run: Parameters<typeof deployMessage>[2] & { head_sha: s
 async function checkHealth(config: Config, health: NonNullable<Config['health']>, version: string, sha: string) {
   if (await isHealthy(health)) return core.info(`\`${version}\` 배포 후 상태가 정상입니다.`);
   core.warning(`\`${version}\` 배포 후 상태 확인에 실패했습니다.`);
-  let pullUrl: string | undefined;
+  const result: Parameters<typeof unhealthyMessage>[3] = {};
   try {
-    pullUrl = await openRevert(targetOf(config, releaseBranch(config)), version, sha);
+    const target = targetOf(config, releaseBranch(config));
+    const newer = await findNewer(target, version);
+    if (newer) {
+      result.newer = newer;
+      core.info(`더 높은 버전 \`${newer}\`이(가) 있어 되돌리기 PR을 열지 않습니다.`);
+    } else {
+      result.pullUrl = await openRevert(target, version, sha);
+    }
   } catch (error) {
     core.warning(`되돌리기 PR을 열지 못했습니다: ${(error as Error).message}`);
   }
-  await notify(webhookUrl(), unhealthyMessage(context.repo.repo, version, runUrl(), pullUrl));
+  await notify(webhookUrl(), unhealthyMessage(context.repo.repo, version, runUrl(), result));
 }
 
 async function run() {

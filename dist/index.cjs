@@ -34394,10 +34394,20 @@ var MAX_LENGTH = 1900;
 var RESULTS = { success: "\u2705 \uBC30\uD3EC \uC131\uACF5", cancelled: "\u26AA \uBC30\uD3EC \uCDE8\uC18C" };
 var deployMessage = (repo, version, run2) => `${RESULTS[run2.conclusion] ?? "\u274C \uBC30\uD3EC \uC2E4\uD328"} **${repo}** \`${version}\` (${run2.name})
 ${run2.html_url}`;
-var unhealthyMessage = (repo, version, runUrl2, pullUrl) => `\u{1F6A8} **${repo}** \`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778 \uC2E4\uD328
-${pullUrl ? `\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uD655\uC778\uD558\uC138\uC694.
-${pullUrl}` : `\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC9C1\uC811 \uB418\uB3CC\uB824\uC57C \uD569\uB2C8\uB2E4.
-${runUrl2}`}`;
+function unhealthyMessage(repo, version, runUrl2, { newer, pullUrl }) {
+  const title = `\u{1F6A8} **${repo}** \`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778 \uC2E4\uD328`;
+  if (newer) {
+    return `${title}
+\uB354 \uB192\uC740 \uBC84\uC804 \`${newer}\`\uC774(\uAC00) \uC788\uC5B4 \uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC5B4\uB290 \uBC84\uC804\uC758 \uBB38\uC81C\uC778\uC9C0 \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694.
+${runUrl2}`;
+  }
+  if (pullUrl) return `${title}
+\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uD655\uC778\uD558\uC138\uC694.
+${pullUrl}`;
+  return `${title}
+\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC9C1\uC811 \uB418\uB3CC\uB824\uC57C \uD569\uB2C8\uB2E4.
+${runUrl2}`;
+}
 async function notify(webhook, content2) {
   if (!webhook) return;
   try {
@@ -34875,6 +34885,15 @@ function revertBody({ repo, pullNumber, version, branches, warnings }) {
   ].join("\n\n");
 }
 var isRevertOf = (repo, pullNumber, pull) => pull.headRepo === repo && (pull.head.startsWith(`revert-${pullNumber}-`) || (pull.body ?? "").split(/\r?\n/).some((line) => line.trim() === `Reverts ${repo}#${pullNumber}`));
+function newerVersion(scheme, tags, version) {
+  const latest = latestTag(scheme, tags);
+  if (!latest) throw new Error("GitHub\uC5D0\uC11C \uCD5C\uC2E0 \uB9B4\uB9AC\uC2A4\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+  return scheme.compare(latest, version) > 0 ? latest : void 0;
+}
+async function findNewer({ octokit, config }, version) {
+  const tags = await octokit.paginate(octokit.rest.repos.listTags, { ...context2.repo, per_page: 100 });
+  return newerVersion(schemeOf(config), tags.map(({ name }) => name), version);
+}
 async function openRevert({ octokit, config, branches }, version, sha) {
   const { data: pulls } = await octokit.rest.repos.listPullRequestsAssociatedWithCommit({
     ...context2.repo,
@@ -35030,13 +35049,20 @@ async function onDeploy(run2) {
 async function checkHealth(config, health, version, sha) {
   if (await isHealthy(health)) return info(`\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC\uAC00 \uC815\uC0C1\uC785\uB2C8\uB2E4.`);
   warning(`\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.`);
-  let pullUrl;
+  const result = {};
   try {
-    pullUrl = await openRevert(targetOf(config, releaseBranch(config)), version, sha);
+    const target = targetOf(config, releaseBranch(config));
+    const newer = await findNewer(target, version);
+    if (newer) {
+      result.newer = newer;
+      info(`\uB354 \uB192\uC740 \uBC84\uC804 \`${newer}\`\uC774(\uAC00) \uC788\uC5B4 \uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
+    } else {
+      result.pullUrl = await openRevert(target, version, sha);
+    }
   } catch (error2) {
     warning(`\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
   }
-  await notify(webhookUrl(), unhealthyMessage(context2.repo.repo, version, runUrl(), pullUrl));
+  await notify(webhookUrl(), unhealthyMessage(context2.repo.repo, version, runUrl(), result));
 }
 async function run() {
   if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);

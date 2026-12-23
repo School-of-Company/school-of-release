@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { isRevertOf, revertBody } from './revert.ts';
+import { calver } from './calver.ts';
+import { isRevertOf, newerVersion, revertBody } from './revert.ts';
+import { semver } from './semver.ts';
 
 const body = (warnings: string[] = []) =>
   revertBody({ repo: 'o/r', pullNumber: 12, version: 'v1.2.0', branches: { from: 'develop', to: 'main' }, warnings });
@@ -19,4 +21,17 @@ test.each([
   ['fork에서 온 PR', { body: 'Reverts o/r#12', head: 'revert-12-develop', headRepo: 'x/r' }, false],
 ])('같은 릴리스를 되돌리는 PR인지: %s', (_, pull, expected) => {
   expect(isRevertOf('o/r', 12, pull)).toBe(expected);
+});
+
+test.each([
+  ['가장 높은 버전', semver(new Map()), ['v1.9.0', 'v1.10.0'], 'v1.10.0', undefined],
+  ['더 높은 버전이 있음', semver(new Map()), ['v1.10.0', 'v1.9.0'], 'v1.9.0', 'v1.10.0'],
+  ['다른 방식의 태그는 무시', semver(new Map()), ['v20261222.1', 'v1.9.0', 'latest'], 'v1.9.0', undefined],
+  ['calver', calver('YYYYMMDD.N'), ['v20261222.9', 'v20261222.10'], 'v20261222.9', 'v20261222.10'],
+])('확인한 버전보다 높은 버전: %s', (_, scheme, tags, version, expected) => {
+  expect(newerVersion(scheme, tags, version)).toBe(expected);
+});
+
+test('릴리스 태그가 없으면 최신 버전을 모르므로 던진다', () => {
+  expect(() => newerVersion(semver(new Map()), ['latest'], 'v1.0.0')).toThrow('최신 릴리스');
 });

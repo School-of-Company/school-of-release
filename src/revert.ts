@@ -3,7 +3,7 @@ import { context } from '@actions/github';
 import { findWarnings } from './checklist.ts';
 import { filesBetween, listTags } from './git.ts';
 import { schemeOf, type Target } from './release.ts';
-import { latestTag } from './scheme.ts';
+import { latestTag, type Scheme } from './scheme.ts';
 
 export function revertBody({ repo, pullNumber, version, branches, warnings }: {
   repo: string;
@@ -35,6 +35,19 @@ export const isRevertOf = (
   pull.headRepo === repo &&
   (pull.head.startsWith(`revert-${pullNumber}-`) ||
     (pull.body ?? '').split(/\r?\n/).some((line) => line.trim() === `Reverts ${repo}#${pullNumber}`));
+
+/** `version` 보다 높은 버전 중 가장 높은 것. 있으면 상태 확인 실패가 `version` 의 문제인지 알 수 없다. */
+export function newerVersion(scheme: Scheme, tags: string[], version: string): string | undefined {
+  const latest = latestTag(scheme, tags);
+  if (!latest) throw new Error('GitHub에서 최신 릴리스를 찾지 못했습니다.');
+  return scheme.compare(latest, version) > 0 ? latest : undefined;
+}
+
+/** 받아 온 이력은 상태를 확인하는 동안 낡으므로 GitHub 에서 지금의 태그를 읽는다. */
+export async function findNewer({ octokit, config }: Target, version: string): Promise<string | undefined> {
+  const tags = await octokit.paginate(octokit.rest.repos.listTags, { ...context.repo, per_page: 100 });
+  return newerVersion(schemeOf(config), tags.map(({ name }) => name), version);
+}
 
 /** 릴리스 PR을 되돌리는 PR의 주소. 이미 있으면 새로 열지 않는다. 열 수 없으면 이유를 던진다. */
 export async function openRevert({ octokit, config, branches }: Target, version: string, sha: string): Promise<string> {
