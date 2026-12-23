@@ -22,6 +22,8 @@ const MAX_NAMES = 10;
 const MAX_NAME_LENGTH = 80;
 /** 한 이벤트로 함께 시작한 workflow 의 시각 차이. 이보다 늦으면 다시 실행한 것으로 본다. */
 const SAME_EVENT_MS = 5_000;
+/** workflow 가 끝난 뒤 `workflow_run` 실행이 만들어질 때까지의 시간. 실제로는 2~3초다. */
+const CHAIN_MS = 5_000;
 
 const isSame = (a: CheckRun, b: CheckRun) => a.name === b.name && a.app?.id === b.app?.id;
 
@@ -96,4 +98,43 @@ export function workflowRunKind(
 ): 'ci' | 'deploy' | undefined {
   if (ci.includes(run.name)) return run.head_repository?.full_name === repo ? 'ci' : undefined;
   return deploy.includes(run.name) && run.event !== 'pull_request' ? 'deploy' : undefined;
+}
+
+interface Suite {
+  head_sha: string;
+  head_branch: string | null;
+  status: string | null;
+  updated_at: string | null;
+  app: { slug?: string } | null;
+}
+
+/** `createdAt` 직전에 끝난 workflow 가 모두 `release` 의 것인지. 다른 커밋이나 브랜치의 것이 섞이면 알 수 없다. */
+export function isStartedBy(suites: Suite[], createdAt: string, release: { sha: string; refs: string[] }): boolean {
+  const ended = suites.filter(({ app, status, updated_at }) => {
+    const elapsed = Date.parse(createdAt) - Date.parse(updated_at ?? '');
+    return app?.slug === 'github-actions' && status === 'completed' && elapsed >= 0 && elapsed <= CHAIN_MS;
+  });
+  return (
+    ended.length > 0 &&
+    ended.every(({ head_sha, head_branch }) => head_sha === release.sha && release.refs.includes(head_branch ?? ''))
+  );
+}
+
+/** `workflow_run` 으로 시작한 배포가 릴리스한 커밋의 것인지. 이벤트에 배포한 커밋이 없어 시각으로 확인한다. */
+export async function isReleaseDeploy(
+  run: { head_sha: string; created_at: string },
+  release: { sha: string; refs: string[] },
+): Promise<boolean> {
+  try {
+    const octokit = getOctokit(core.getInput('check_token', { required: true }));
+    const suites = await Promise.all(
+      [...new Set([release.sha, run.head_sha])].map((ref) =>
+        octokit.paginate(octokit.rest.checks.listSuitesForRef, { ...context.repo, ref, per_page: 100 }),
+      ),
+    );
+    return isStartedBy(suites.flat() as Suite[], run.created_at, release);
+  } catch (error) {
+    core.warning(`배포를 시작한 workflow를 확인하지 못했습니다: ${(error as Error).message}`);
+    return false;
+  }
 }
