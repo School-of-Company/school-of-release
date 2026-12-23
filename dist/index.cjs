@@ -34584,6 +34584,32 @@ function notesFor(config, changes, version, previous) {
     }
   });
 }
+async function openPull({ octokit, branches }) {
+  const { from, to } = branches;
+  if (!from) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \uC124\uC815\uC5D0 `branches.from`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  const { data: opened } = await octokit.rest.pulls.list({
+    ...context2.repo,
+    state: "open",
+    head: `${context2.repo.owner}:${from}`,
+    base: to
+  });
+  if (opened[0]) {
+    info(`\uC774\uBBF8 \uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC774 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4: ${opened[0].html_url}`);
+    return;
+  }
+  if (commitsBetween(`origin/${to}`, `origin/${from}`).length === 0) {
+    info("\uB9B4\uB9AC\uC2A4\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4.");
+    return;
+  }
+  const { data: pull } = await octokit.rest.pulls.create({
+    ...context2.repo,
+    head: from,
+    base: to,
+    title: `${from} \u2192 ${to} \uB9B4\uB9AC\uC2A4`
+  });
+  info(`\uB9B4\uB9AC\uC2A4 PR: ${pull.html_url}`);
+  return pull.html_url;
+}
 async function preview(target, pullNumber) {
   const { octokit, config } = target;
   const scheme = schemeOf(config);
@@ -34683,24 +34709,35 @@ function targetOf(config, to) {
     branches: { ...config.branches, to }
   };
 }
-async function release(...args) {
-  const { owner, repo } = context2.repo;
+function webhookUrl() {
   const webhook = getInput("discord_webhook");
   if (webhook) setSecret(webhook);
+  return webhook;
+}
+async function notifyFailure(name, action) {
+  const { owner, repo } = context2.repo;
   try {
-    const released = await publish(...args);
-    setOutputs(released);
-    await notify(webhook, `\u{1F680} **${repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
-${released.url}`);
+    await action();
   } catch (error2) {
     const runUrl = `${context2.serverUrl}/${owner}/${repo}/actions/runs/${context2.runId}`;
-    await notify(webhook, `\u274C **${repo}** \uB9B4\uB9AC\uC2A4 \uC2E4\uD328
+    await notify(webhookUrl(), `\u274C **${repo}** ${name} \uC2E4\uD328
 ${error2.message}
 ${runUrl}`);
     throw error2;
   }
 }
-var releaseBranch = (config) => config.branches.to ?? context2.payload.repository?.default_branch;
+var release = (...args) => notifyFailure("\uB9B4\uB9AC\uC2A4", async () => {
+  const released = await publish(...args);
+  setOutputs(released);
+  await notify(webhookUrl(), `\u{1F680} **${context2.repo.repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
+${released.url}`);
+});
+var openReleasePull = (config) => notifyFailure("\uB9B4\uB9AC\uC2A4 PR \uC5F4\uAE30", async () => {
+  const url = await openPull(targetOf(config, releaseBranch(config)));
+  if (url) await notify(webhookUrl(), `\u{1F4E6} **${context2.repo.repo}** \uB9B4\uB9AC\uC2A4 PR\uC774 \uC5F4\uB838\uC2B5\uB2C8\uB2E4
+${url}`);
+});
+var releaseBranch = (config) => config.branches.to ?? context2.payload.repository?.default_branch ?? context2.ref.replace("refs/heads/", "");
 async function onPullRequest(pull) {
   const { owner, repo } = context2.repo;
   if (pull.head.repo?.full_name !== `${owner}/${repo}`) return info("fork\uC5D0\uC11C \uC628 PR\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
@@ -34716,8 +34753,14 @@ async function onPullRequest(pull) {
 async function onButton() {
   const config = readConfig();
   const to = releaseBranch(config);
+  const { from } = config.branches;
+  if (from && context2.ref === `refs/heads/${from}`) {
+    if (getInput("version")) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4 \uB54C\uB294 \uBC84\uC804\uC744 \uBE44\uC6B0\uACE0, PR \uC81C\uBAA9\uC744 \uC6D0\uD558\uB294 \uBC84\uC804\uC73C\uB85C \uBC14\uAFB8\uC138\uC694.");
+    return openReleasePull(config);
+  }
   if (context2.ref !== `refs/heads/${to}`) {
-    throw new Error(`\`${to}\` \uBE0C\uB79C\uCE58\uC5D0\uC11C\uB9CC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC2E4\uD589\uD560 \uB54C \uBE0C\uB79C\uCE58\uB97C \`${to}\`(\uC73C)\uB85C \uACE0\uB974\uC138\uC694.`);
+    const open2 = from ? ` \uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \`${from}\`\uC744(\uB97C) \uACE0\uB974\uC138\uC694.` : "";
+    throw new Error(`\`${to}\` \uBE0C\uB79C\uCE58\uC5D0\uC11C\uB9CC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC2E4\uD589\uD560 \uB54C \uBE0C\uB79C\uCE58\uB97C \`${to}\`(\uC73C)\uB85C \uACE0\uB974\uC138\uC694.${open2}`);
   }
   const requested = getInput("version").replace(/^(?=\d)/, "v");
   await release(targetOf(config, to), context2.sha, requested ? { requested } : {});
@@ -34725,6 +34768,7 @@ async function onButton() {
 async function run() {
   if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);
   if (context2.eventName === "workflow_dispatch") return onButton();
+  if (context2.eventName === "schedule") return openReleasePull(readConfig());
   throw new Error(`\`${context2.eventName}\` \uC774\uBCA4\uD2B8\uB294 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
 }
 run().catch((error2) => setFailed(error2 instanceof Error ? error2.message : String(error2)));

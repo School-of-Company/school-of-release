@@ -4,7 +4,7 @@ import { context, getOctokit } from '@actions/github';
 import { type Config, parseConfig } from './config.ts';
 import { notify } from './discord.ts';
 import { isShallow } from './git.ts';
-import { preview, publish, type Released, type Target } from './release.ts';
+import { openPull, preview, publish, type Released, type Target } from './release.ts';
 
 const CONFIG_PATH = '.github/school-of-release.yml';
 
@@ -35,24 +35,41 @@ function targetOf(config: Config, to: string): Target {
   };
 }
 
-/** 발행하고 결과를 출력과 Discord 로 알린다. */
-async function release(...args: Parameters<typeof publish>) {
-  const { owner, repo } = context.repo;
+function webhookUrl() {
   const webhook = core.getInput('discord_webhook');
   if (webhook) core.setSecret(webhook);
+  return webhook;
+}
+
+/** 실패하면 Discord 로 알리고 다시 던진다. */
+async function notifyFailure(name: string, action: () => Promise<void>) {
+  const { owner, repo } = context.repo;
   try {
-    const released = await publish(...args);
-    setOutputs(released);
-    await notify(webhook, `🚀 **${repo}** \`${released.version}\` 릴리스\n${released.url}`);
+    await action();
   } catch (error) {
     const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-    await notify(webhook, `❌ **${repo}** 릴리스 실패\n${(error as Error).message}\n${runUrl}`);
+    await notify(webhookUrl(), `❌ **${repo}** ${name} 실패\n${(error as Error).message}\n${runUrl}`);
     throw error;
   }
 }
 
-const releaseBranch = (config: Config) =>
-  config.branches.to ?? (context.payload.repository?.default_branch as string);
+/** 발행하고 결과를 출력과 Discord 로 알린다. */
+const release = (...args: Parameters<typeof publish>) =>
+  notifyFailure('릴리스', async () => {
+    const released = await publish(...args);
+    setOutputs(released);
+    await notify(webhookUrl(), `🚀 **${context.repo.repo}** \`${released.version}\` 릴리스\n${released.url}`);
+  });
+
+const openReleasePull = (config: Config) =>
+  notifyFailure('릴리스 PR 열기', async () => {
+    const url = await openPull(targetOf(config, releaseBranch(config)));
+    if (url) await notify(webhookUrl(), `📦 **${context.repo.repo}** 릴리스 PR이 열렸습니다\n${url}`);
+  });
+
+// 일정으로 실행하면 이벤트에 레포 정보가 없을 수 있다. 일정은 늘 기본 브랜치에서 실행된다.
+const releaseBranch = (config: Config): string =>
+  config.branches.to ?? context.payload.repository?.default_branch ?? context.ref.replace('refs/heads/', '');
 
 async function onPullRequest(pull: NonNullable<typeof context.payload.pull_request>) {
   const { owner, repo } = context.repo;
@@ -70,8 +87,15 @@ async function onPullRequest(pull: NonNullable<typeof context.payload.pull_reque
 async function onButton() {
   const config = readConfig();
   const to = releaseBranch(config);
+  const { from } = config.branches;
+  if (from && context.ref === `refs/heads/${from}`) {
+    // 버전은 PR 제목으로 정한다. 조용히 버리면 적은 버전으로 릴리스된다고 오해한다.
+    if (core.getInput('version')) throw new Error('릴리스 PR을 열 때는 버전을 비우고, PR 제목을 원하는 버전으로 바꾸세요.');
+    return openReleasePull(config);
+  }
   if (context.ref !== `refs/heads/${to}`) {
-    throw new Error(`\`${to}\` 브랜치에서만 릴리스할 수 있습니다. 실행할 때 브랜치를 \`${to}\`(으)로 고르세요.`);
+    const open = from ? ` 릴리스 PR을 열려면 \`${from}\`을(를) 고르세요.` : '';
+    throw new Error(`\`${to}\` 브랜치에서만 릴리스할 수 있습니다. 실행할 때 브랜치를 \`${to}\`(으)로 고르세요.${open}`);
   }
   // `1.0.0` 처럼 v를 빼고 적어도 받는다.
   const requested = core.getInput('version').replace(/^(?=\d)/, 'v');
@@ -81,6 +105,7 @@ async function onButton() {
 async function run() {
   if (context.payload.pull_request) return onPullRequest(context.payload.pull_request);
   if (context.eventName === 'workflow_dispatch') return onButton();
+  if (context.eventName === 'schedule') return openReleasePull(readConfig());
   throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
 }
 

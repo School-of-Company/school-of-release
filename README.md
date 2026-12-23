@@ -66,6 +66,17 @@ App을 연결하면 PR과 Release를 App 이름으로 작성하고, 봇이 만�
 2. 봇이 제목을 버전으로 바꾸고 본문에 노트를 씁니다. 직접 쓴 글은 그대로 둡니다.
 3. **merge commit으로 머지합니다.** squash나 rebase로 머지하면 다음 릴리스에 같은 변경이 또 나옵니다.
 
+릴리스 PR을 봇이 열게 할 수도 있습니다. App을 연결해야 합니다.
+
+- **일정에 맞춰 열기**: workflow의 `on`에 일정을 추가합니다. 변경이 없거나 이미 열린 릴리스 PR이 있으면 건너뜁니다.
+
+  ```yaml
+  schedule:
+    - cron: '0 7 * * 5' # 매주 금요일 16시 (한국 시간)
+  ```
+
+- **버튼으로 열기**: Actions 화면에서 `school-of-release`를 실행할 때 브랜치를 `develop`으로 고릅니다. `main`을 고르면 PR 없이 바로 릴리스합니다.
+
 **`main`만 쓰는 레포**
 
 설정에서 `branches`를 빼고, Actions 화면에서 `school-of-release`를 실행합니다.
