@@ -1,5 +1,6 @@
 import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
+import type { Config } from './config.ts';
 
 export interface CheckRun {
   name: string;
@@ -83,12 +84,12 @@ export async function readChecks(sha: string): Promise<CheckSummary> {
   }
 }
 
-/** 끝난 workflow 가 릴리스 PR에 반영할 CI인지, 알릴 배포인지 정한다. 둘 다 아니면 비운다. */
+/** 끝난 workflow 가 릴리스 PR에 반영할 CI인지, 알릴 배포인지 정한다. 설정에 없는 이름이면 비운다. */
 export function workflowRunKind(
   run: { name: string; event: string; head_repository: { full_name: string } | null },
-  ci: string[],
+  { ci, deploy }: Pick<Config, 'ci' | 'deploy'>,
   repo: string,
 ): 'ci' | 'deploy' | undefined {
   if (ci.includes(run.name)) return run.head_repository?.full_name === repo ? 'ci' : undefined;
-  return run.event === 'pull_request' ? undefined : 'deploy';
+  return deploy.includes(run.name) && run.event !== 'pull_request' ? 'deploy' : undefined;
 }

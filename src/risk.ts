@@ -12,7 +12,8 @@ export function riskLine(input: {
   /** 위험도에 세는 점검표 문구. */
   checklist: string[];
   hasMissing: boolean;
-  checks: CheckSummary;
+  /** 체크 결과를 껐으면 없다. */
+  checks: CheckSummary | undefined;
   /** 이미 배포한 마이그레이션 파일을 고쳤다. */
   hasChangedMigration: boolean;
   /** 새 마이그레이션에 이전 버전과 맞지 않는 변경이 있다. */
@@ -24,7 +25,7 @@ export function riskLine(input: {
   const reasons = [
     ...(isBreaking ? [BREAKING] : []),
     ...(input.hasMissing ? ['빠진 긴급 수정'] : []),
-    ...input.checks.reasons,
+    ...(input.checks?.reasons ?? []),
     ...(input.hasChangedMigration ? ['배포한 마이그레이션 변경'] : []),
     ...(input.hasRiskyMigration ? ['이전 버전과 맞지 않는 마이그레이션'] : []),
     ...input.checklist.map((note) => note.trim().replace(/\s+/g, ' ')),
@@ -34,7 +35,7 @@ export function riskLine(input: {
   const isHigh =
     isBreaking ||
     input.hasMissing ||
-    input.checks.hasFailed ||
+    input.checks?.hasFailed ||
     input.hasChangedMigration ||
     reasons.length > 1;
   return `${isHigh ? '🔴 **주의해서 릴리스하세요**' : '🟡 **확인하고 릴리스하세요**'}: ${reasons.join(', ')}`;

@@ -8,9 +8,23 @@ test('빠진 값에 기본값을 넣는다', () => {
     notes: 'scope',
     branches: {},
     checklist: [],
+    risk: true,
+    checks: true,
+    hotfix: true,
+    migration: true,
     comment: false,
+    discord: true,
+    open: false,
     ci: [],
+    deploy: [],
   });
+});
+
+test('기능마다 켜고 끌 수 있다', () => {
+  const switches = { risk: false, checks: false, hotfix: false, migration: false, comment: true, discord: false, open: true };
+  const lines = Object.entries(switches).map(([key, on]) => `${key}: ${on}`);
+  const text = ['version: 1', 'scheme: calver', 'branches: { from: develop }', ...lines].join('\n');
+  expect(parseConfig(text)).toMatchObject(switches);
 });
 
 test('semver의 bump는 기본값에 덮어쓴다', () => {
@@ -23,7 +37,7 @@ test('semver의 bump는 기본값에 덮어쓴다', () => {
 });
 
 test('health.minutes를 적지 않으면 3분이다', () => {
-  const text = 'version: 1\nscheme: calver\nhealth: { url: "https://x.kr/health"';
+  const text = 'version: 1\nscheme: calver\ndeploy: [CD]\nhealth: { url: "https://x.kr/health"';
   expect(parseConfig(`${text} }`).health).toEqual({ url: 'https://x.kr/health', minutes: 3 });
   expect(parseConfig(`${text}, minutes: 5 }`).health?.minutes).toBe(5);
 });
@@ -41,6 +55,14 @@ test.each([
   ['scheme: semver\nbump: { feat: big }', '`bump.feat`'],
   ['scheme: calver\nnotes: table', '`notes`'],
   ['scheme: calver\ncomment: "yes"', '`comment`'],
+  ['scheme: calver\nrisk: off', '`risk`'],
+  ['scheme: calver\nhotfix:', '`hotfix`'],
+  ['scheme: calver\nopen: true', '`open`'],
+  ['scheme: calver\ndeploy: CD', '`deploy`'],
+  ['scheme: calver\nci: [CI]\ndeploy: [CI]', '`deploy`: `CI`'],
+  ['scheme: calver\nhealth: { url: "https://x.kr" }', '`health`: 배포'],
+  ['scheme: calver\nremind: false', '`remind`를 지우세요'],
+  ['scheme: calver\nhealth: false', '`health`를 지우세요'],
   ['scheme: calver\nci: CI', '`ci`'],
   ['scheme: calver\nci: [""]', '`ci`'],
   ['scheme: calver\nhealth: https://x.kr', '`health`'],

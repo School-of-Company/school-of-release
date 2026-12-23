@@ -126,19 +126,25 @@ export async function preview(target: Target, pullNumber: number, merge = 'HEAD'
   const base = previous ?? `${merge}^1`;
   const changes = await changesBetween(target, base, merge);
   // 아래는 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
-  const missing = missingWarning(commitsMissingFrom(`${merge}^2`, `${merge}^1`), { from: pull.head.ref, to: branches.to });
-  const migrations = checkMigrations(migrationChanges(base, merge));
+  const missing = config.hotfix
+    ? missingWarning(commitsMissingFrom(`${merge}^2`, `${merge}^1`), { from: pull.head.ref, to: branches.to })
+    : [];
+  const migrations = checkMigrations(config.migration ? migrationChanges(base, merge) : []);
   const migrationNotes = migrationWarnings(migrations);
-  const checks = await readChecks(pull.head.sha);
-  changes.risk = riskLine({
-    commits: changes.commits,
-    fileCount: changes.files.length,
-    checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
-    hasMissing: missing.length > 0,
-    checks,
-    hasChangedMigration: migrations.changed.length > 0,
-    hasRiskyMigration: migrations.risky.length > 0,
-  });
+  // 체크 결과는 위험도에만 나온다.
+  const currentChecks = async () => (config.risk && config.checks ? readChecks(pull.head.sha) : undefined);
+  const checks = await currentChecks();
+  if (config.risk) {
+    changes.risk = riskLine({
+      commits: changes.commits,
+      fileCount: changes.files.length,
+      checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
+      hasMissing: missing.length > 0,
+      checks,
+      hasChangedMigration: migrations.changed.length > 0,
+      hasRiskyMigration: migrations.risky.length > 0,
+    });
+  }
   changes.warnings.unshift(...missing, ...migrationNotes);
   const version = nextVersion({
     scheme,
@@ -154,7 +160,7 @@ export async function preview(target: Target, pullNumber: number, merge = 'HEAD'
   if (pull.title !== version || oldBody !== body) {
     await octokit.rest.pulls.update({ ...context.repo, pull_number, title: version, body });
     // 먼저 읽은 실행이 늦게 쓰면 낡은 결과가 남는다. 쓰는 동안 체크가 끝났으면 다시 쓴다.
-    if (!isDeepStrictEqual(await readChecks(pull.head.sha), checks)) return preview(target, pullNumber, merge);
+    if (!isDeepStrictEqual(await currentChecks(), checks)) return preview(target, pullNumber, merge);
   }
   core.info(`다음 버전: ${version}${requested ? ' (직접 지정)' : ''}, 이전 버전: ${previous ?? '없음'}`);
 }

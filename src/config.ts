@@ -4,18 +4,36 @@ import { parseFormat } from './calver.ts';
 export type Level = 'major' | 'minor' | 'patch';
 export type NotesStyle = 'scope' | 'type' | 'list' | 'summary';
 
-interface CommonConfig {
+/** 켜고 끄기만 하는 기능과 기본값. */
+const SWITCHES = {
+  /** 릴리스 PR의 위험도 신호등. */
+  risk: true,
+  /** 위험도에 체크 결과를 넣는다. */
+  checks: true,
+  /** 빠진 긴급 수정 경고. */
+  hotfix: true,
+  /** 위험한 마이그레이션 경고. */
+  migration: true,
+  /** 릴리스에 포함된 PR에 버전을 댓글로 남긴다. */
+  comment: false,
+  /** Discord 알림. 웹훅이 있어야 보낸다. */
+  discord: true,
+  /** 일정에 맞춰 릴리스 PR을 연다. */
+  open: false,
+};
+
+interface CommonConfig extends Record<keyof typeof SWITCHES, boolean> {
   notes: NotesStyle;
   /** `from` 이 없으면 수동 릴리스만 쓴다. `to` 가 없으면 레포의 기본 브랜치다. */
   branches: { from?: string; to?: string };
   checklist: { paths: string[]; note: string }[];
-  /** 릴리스에 포함된 PR에 버전을 댓글로 남긴다. */
-  comment: boolean;
   /** 끝나면 릴리스 PR에 결과를 반영할 테스트 workflow 의 이름. */
   ci: string[];
+  /** 끝나면 결과를 알릴 배포 workflow 의 이름. */
+  deploy: string[];
   /** 배포가 성공한 뒤 확인할 주소와 시간. 없으면 확인하지 않는다. */
   health?: { url: string; minutes: number };
-  /** 있으면 일정으로 실행할 때 릴리스 PR을 열지 않고, 기준을 넘었는지 보고 알린다. */
+  /** 일정으로 실행할 때 릴리스가 이 기준을 넘게 밀렸으면 알린다. */
   remind?: { pulls?: number; days?: number };
 }
 
@@ -52,7 +70,10 @@ export function parseConfig(text: string): Config {
     }
   };
 
-  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist', 'comment', 'ci', 'health', 'remind']);
+  checkKeys(raw, [
+    ...['version', 'scheme', 'format', 'bump', 'notes', 'branches', 'checklist', 'ci', 'deploy', 'health', 'remind'],
+    ...Object.keys(SWITCHES),
+  ]);
   if (raw.version !== 1) problems.push('`version`: 1이어야 합니다.');
   if (raw.scheme !== 'calver' && raw.scheme !== 'semver') {
     problems.push('`scheme`: calver 또는 semver여야 합니다.');
@@ -122,15 +143,31 @@ export function parseConfig(text: string): Config {
     });
   }
 
-  const comment = raw.comment ?? false;
-  if (typeof comment !== 'boolean') problems.push('`comment`: true 또는 false여야 합니다.');
+  const switches: Fields = { ...SWITCHES };
+  for (const key of Object.keys(SWITCHES)) {
+    if (raw[key] === undefined) continue;
+    if (typeof raw[key] !== 'boolean') problems.push(`\`${key}\`: true 또는 false여야 합니다.`);
+    switches[key] = raw[key];
+  }
+  if (switches.open === true && isFields(branches) && branches.from === undefined) {
+    problems.push('`open`: 릴리스 PR을 보낼 브랜치를 `branches.from`에 적어야 합니다.');
+  }
 
-  const ci = raw.ci ?? [];
-  if (!Array.isArray(ci) || !ci.every(isText)) problems.push('`ci`: workflow 이름의 목록이어야 합니다.');
+  const { ci, deploy } = Object.fromEntries(
+    ['ci', 'deploy'].map((key) => {
+      const names = raw[key] ?? [];
+      if (Array.isArray(names) && names.every(isText)) return [key, names];
+      problems.push(`\`${key}\`: workflow 이름의 목록이어야 합니다. 예: \`${key}: [${key === 'ci' ? 'CI' : 'CD'}]\``);
+      return [key, []];
+    }),
+  ) as Pick<Config, 'ci' | 'deploy'>;
+  for (const name of deploy.filter((name) => ci.includes(name))) {
+    problems.push(`\`deploy\`: \`${name}\`은(는) \`ci\`에도 있습니다. 한쪽에만 적으세요.`);
+  }
 
   let health: Config['health'];
   if (raw.health !== undefined && !isFields(raw.health)) {
-    problems.push('`health`: `url`을 적어야 합니다.');
+    problems.push('`health`: `url`을 적어야 합니다. 끄려면 `health`를 지우세요.');
   } else if (raw.health) {
     const { url, minutes = 3 } = raw.health;
     checkKeys(raw.health, ['url', 'minutes'], 'health.');
@@ -140,13 +177,16 @@ export function parseConfig(text: string): Config {
     if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > MAX_HEALTH_MINUTES) {
       problems.push(`\`health.minutes\`: 1부터 ${MAX_HEALTH_MINUTES}까지의 정수여야 합니다.`);
     }
+    if (deploy.length === 0) {
+      problems.push('`health`: 배포 workflow의 이름을 `deploy`에 적어야 합니다. 예: `deploy: [CD]`');
+    }
     health = { url, minutes } as Config['health'];
   }
 
   const { remind } = raw;
   if (remind !== undefined) {
     if (!isFields(remind) || (remind.pulls === undefined && remind.days === undefined)) {
-      problems.push('`remind`: `pulls`와 `days` 중 하나 이상을 적어야 합니다.');
+      problems.push('`remind`: `pulls`와 `days` 중 하나 이상을 적어야 합니다. 끄려면 `remind`를 지우세요.');
     }
     if (isFields(remind)) {
       checkKeys(remind, ['pulls', 'days'], 'remind.');
@@ -163,7 +203,7 @@ export function parseConfig(text: string): Config {
     throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
   }
 
-  const common = { notes, branches, checklist, comment, ci, health, remind } as CommonConfig;
+  const common = { ...switches, notes, branches, checklist, ci, deploy, health, remind } as CommonConfig;
   return raw.scheme === 'calver'
     ? { ...common, scheme: 'calver', format: format as string }
     : { ...common, scheme: 'semver', bump };
