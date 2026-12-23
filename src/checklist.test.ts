@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { findWarnings, missingWarning } from './checklist.ts';
+import { countedWarnings, findWarnings, missingWarning } from './checklist.ts';
 
 const checklist = [
   { paths: ['**/db/migration/**'], note: '마이그레이션' },
@@ -15,6 +15,13 @@ test.each([
   [[], []],
 ])('바뀐 파일 %j', (files, expected) => {
   expect(findWarnings(checklist, files)).toEqual(expected);
+});
+
+test('마이그레이션을 따로 경고했으면 마이그레이션 파일하고만 맞는 항목은 위험도에 세지 않는다', () => {
+  const files = ['db/migration/V1__a.sql', 'config/a.yml'];
+  expect(countedWarnings(checklist, files, false)).toEqual(['마이그레이션', '설정']);
+  expect(countedWarnings(checklist, files, true)).toEqual(['설정']);
+  expect(countedWarnings(checklist, [...files, 'db/migration/README.md'], true)).toEqual(['마이그레이션', '설정']);
 });
 
 const commit = (n: number) => ({ sha: `${n}`.padStart(40, '0'), subject: `fix(a): @all ${n}`, body: '', isMerge: false });

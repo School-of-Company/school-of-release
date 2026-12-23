@@ -2,12 +2,22 @@ import { isDeepStrictEqual } from 'node:util';
 import * as core from '@actions/core';
 import { context } from '@actions/github';
 import { calver } from './calver.ts';
+import { countedWarnings, findWarnings, missingWarning } from './checklist.ts';
 import { readChecks } from './checks.ts';
-import { findWarnings, missingWarning } from './checklist.ts';
 import type { Commit } from './commits.ts';
 import type { Config } from './config.ts';
-import { commitsBetween, commitsMissingFrom, filesBetween, isMergeCommit, listTags, oldestDate, tagsAt } from './git.ts';
+import {
+  commitsBetween,
+  commitsMissingFrom,
+  filesBetween,
+  isMergeCommit,
+  listTags,
+  migrationChanges,
+  oldestDate,
+  tagsAt,
+} from './git.ts';
 import { closedPulls, ensureRelease, type Octokit } from './github.ts';
+import { checkMigrations, migrationWarnings } from './migration.ts';
 import { type PullRequest, pullsInRange, renderNotes } from './notes.ts';
 import { botVersionIn, writeNotes } from './pr-body.ts';
 import { riskLine } from './risk.ts';
@@ -28,7 +38,7 @@ interface Changes {
   commits: Commit[];
   pulls: PullRequest[];
   warnings: string[];
-  fileCount: number;
+  files: string[];
   risk?: string;
 }
 
@@ -44,7 +54,7 @@ async function changesBetween(
     commits,
     pulls: pullsInRange(await closedPulls(octokit, oldestDate(from, to)), commits, branches),
     warnings: findWarnings(config.checklist, files),
-    fileCount: files.length,
+    files,
   };
 }
 
@@ -113,12 +123,23 @@ export async function preview(target: Target, pullNumber: number, merge = 'HEAD'
 
   const tags = listTags();
   const previous = latestTag(scheme, tags);
-  const changes = await changesBetween(target, previous ?? `${merge}^1`, merge);
-  // 아래 셋은 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
+  const base = previous ?? `${merge}^1`;
+  const changes = await changesBetween(target, base, merge);
+  // 아래는 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
   const missing = missingWarning(commitsMissingFrom(`${merge}^2`, `${merge}^1`), { from: pull.head.ref, to: branches.to });
+  const migrations = checkMigrations(migrationChanges(base, merge));
+  const migrationNotes = migrationWarnings(migrations);
   const checks = await readChecks(pull.head.sha);
-  changes.risk = riskLine({ ...changes, checklist: changes.warnings, hasMissing: missing.length > 0, checks });
-  changes.warnings.unshift(...missing);
+  changes.risk = riskLine({
+    commits: changes.commits,
+    fileCount: changes.files.length,
+    checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
+    hasMissing: missing.length > 0,
+    checks,
+    hasChangedMigration: migrations.changed.length > 0,
+    hasRiskyMigration: migrations.risky.length > 0,
+  });
+  changes.warnings.unshift(...missing, ...migrationNotes);
   const version = nextVersion({
     scheme,
     tags,
@@ -184,7 +205,7 @@ export async function publish(target: Target, sha: string, source: Source): Prom
   // 버튼으로 하는 첫 릴리스는 어디부터가 이번 변경인지 알 수 없다.
   const isFirstManual = !pull && !previous;
   const changes: Changes = isFirstManual
-    ? { commits: [], pulls: [], warnings: [], fileCount: 0 }
+    ? { commits: [], pulls: [], warnings: [], files: [] }
     : await changesBetween(target, previous ?? `${sha}^1`, to);
   const version =
     existing ??

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import type { Commit } from './commits.ts';
+import type { FileChange } from './migration.ts';
 
 const git = (...args: string[]) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
@@ -45,6 +46,32 @@ export const isShallow = () => git('rev-parse', '--is-shallow-repository').trim(
 /** `from` 이후 `to` 까지 바뀐 파일. 이름을 바꾼 파일은 옛 경로와 새 경로가 모두 나온다. */
 export const filesBetween = (from: string, to: string) =>
   git('diff', '-z', '--name-only', '--no-renames', `${from}...${to}`).split('\0').filter(Boolean);
+
+/** `from` 과 `to` 의 `db/migration` 폴더를 비교한다. 경로 대신 blob 으로 읽어 어떤 파일 이름이어도 실패하지 않는다. */
+export function migrationChanges(from: string, to: string): FileChange[] {
+  const diff = git('diff', '-z', '--raw', '--no-abbrev', '--find-renames', from, to, '--', ':(glob)**/db/migration/**/*.sql');
+  const read = ({ path, blob }: { path: string; blob: string }) => ({ path, sql: git('cat-file', 'blob', blob) });
+  return parseDiff(diff).map(({ before, after }) => ({
+    ...(before && { before: read(before) }),
+    ...(after && { after: read(after) }),
+  }));
+}
+
+/** `git diff -z --raw` 의 출력. `:옛모드 새모드 옛blob 새blob 상태` 뒤에 경로가 오고, 이름을 바꾼 파일은 경로가 둘이다. */
+export function parseDiff(diff: string) {
+  const fields = diff.split('\0').filter(Boolean);
+  const changes: Partial<Record<'before' | 'after', { path: string; blob: string }>>[] = [];
+  while (fields.length > 0) {
+    const [, , before = '', after = '', status = ''] = fields.shift()?.split(' ') ?? [];
+    const path = fields.shift() ?? '';
+    const newPath = status.startsWith('R') ? (fields.shift() ?? '') : path;
+    changes.push({
+      ...(status !== 'A' && { before: { path, blob: before } }),
+      ...(status !== 'D' && { after: { path: newPath, blob: after } }),
+    });
+  }
+  return changes;
+}
 
 export function parseLog(log: string): Commit[] {
   return log

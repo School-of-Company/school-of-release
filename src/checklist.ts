@@ -1,6 +1,7 @@
 import { matchesGlob } from 'node:path';
 import type { Commit } from './commits.ts';
 import type { Config } from './config.ts';
+import { isMigration } from './migration.ts';
 import { muteMentions } from './notes.ts';
 
 const MAX_COMMITS = 10;
@@ -10,6 +11,10 @@ export const findWarnings = (checklist: Config['checklist'], files: string[]): s
   checklist
     .filter(({ paths }) => files.some((file) => paths.some((pattern) => matchesGlob(file, pattern))))
     .map(({ note }) => note);
+
+/** 위험도에 세는 문구. 마이그레이션을 따로 경고했으면, 마이그레이션 파일하고만 맞는 항목은 같은 파일을 두 번 세지 않게 뺀다. */
+export const countedWarnings = (checklist: Config['checklist'], files: string[], hasMigrationWarning: boolean) =>
+  findWarnings(checklist, hasMigrationWarning ? files.filter((file) => !isMigration(file)) : files);
 
 /** `to` 에 바로 넣고 `from` 으로 옮기지 않은 커밋을 알리는 문구. */
 export function missingWarning(commits: Commit[], { from, to }: { from: string; to: string }): string[] {
