@@ -18,18 +18,18 @@ export function deployMessage(
   return `${title(`${targetName(repo, version)} (${run.name})`)}\n${run.html_url}`;
 }
 
-/** 되돌리기 PR이 없으면 이유를 볼 수 있는 실행 주소를 넣는다. */
+/** 되돌리기 PR이 없으면 이유를 볼 수 있는 실행 주소를 넣는다. `reason` 은 사용자가 고칠 수 있는 이유다. */
 export function unhealthyMessage(
   repo: string,
   version: string,
   runUrl: string,
-  { newer, pullUrl }: { newer?: string; pullUrl?: string },
+  { newer, pullUrl, reason }: { newer?: string; pullUrl?: string; reason?: string },
   { discord: t }: Texts,
 ): string {
   const title = t.unhealthy(targetName(repo, version));
   if (newer) return `${title}\n${t.newer(newer)}\n${runUrl}`;
   if (pullUrl) return `${title}\n${t.reverted}\n${pullUrl}`;
-  return `${title}\n${t.notReverted}\n${runUrl}`;
+  return [title, t.notReverted, ...(reason ? [reason] : []), runUrl].join('\n');
 }
 
 /** 알림을 보낸다. 알림 때문에 릴리스가 실패로 보이지 않도록 던지지 않고 경고만 남긴다. */

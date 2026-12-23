@@ -19,7 +19,7 @@ import {
   parentsOf,
   tagsAt,
 } from './git.ts';
-import { closedPulls, ensureRelease, type Octokit } from './github.ts';
+import { closedPulls, ensureRelease, explainRefusal, type Octokit } from './github.ts';
 import { checkMigrations, migrationWarnings } from './migration.ts';
 import { type PullRequest, pullsInRange, renderNotes } from './notes.ts';
 import { botVersionIn, writeNotes } from './pr-body.ts';
@@ -95,12 +95,11 @@ export async function openPull(target: Target): Promise<string | undefined> {
     core.info('릴리스할 변경이 없어 건너뜁니다.');
     return;
   }
-  const { data: pull } = await octokit.rest.pulls.create({
-    ...context.repo,
-    head: from,
-    base: to,
-    title: texts.pull.title(from, to),
-  });
+  const { data: pull } = await octokit.rest.pulls
+    .create({ ...context.repo, head: from, base: to, title: texts.pull.title(from, to) })
+    .catch((error: Error) => {
+      throw explainRefusal(error, texts);
+    });
   core.info(`릴리스 PR: ${pull.html_url}`);
   return pull.html_url;
 }

@@ -34530,7 +34530,7 @@ function deployMessage(repo, version, run2, { discord: t }) {
   return `${title(`${targetName(repo, version)} (${run2.name})`)}
 ${run2.html_url}`;
 }
-function unhealthyMessage(repo, version, runUrl2, { newer, pullUrl }, { discord: t }) {
+function unhealthyMessage(repo, version, runUrl2, { newer, pullUrl, reason }, { discord: t }) {
   const title = t.unhealthy(targetName(repo, version));
   if (newer) return `${title}
 ${t.newer(newer)}
@@ -34538,9 +34538,7 @@ ${runUrl2}`;
   if (pullUrl) return `${title}
 ${t.reverted}
 ${pullUrl}`;
-  return `${title}
-${t.notReverted}
-${runUrl2}`;
+  return [title, t.notReverted, ...reason ? [reason] : [], runUrl2].join("\n");
 }
 async function notify(webhook, content2) {
   if (!webhook) return info("Discord \uC6F9\uD6C5\uC774 \uC5C6\uAC70\uB098 \uC124\uC815\uC5D0\uC11C \uAEBC\uC838 \uC788\uC5B4 \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
@@ -34611,6 +34609,53 @@ function parseLog(log) {
     const [sha = "", parents = "", subject = "", ...body] = entry.split("\n");
     return { sha, subject, body: body.join("\n").trim(), isMerge: parents.includes(" ") };
   });
+}
+
+// src/github.ts
+var isPullRefused = (error2) => error2.message.includes("GitHub Actions is not permitted to create or approve pull requests");
+var explainRefusal = (error2, { errors }) => isPullRefused(error2) ? new Error(`${error2.message}
+${errors.notPermitted}`, { cause: error2 }) : error2;
+async function closedPulls(octokit, since) {
+  const pulls = [];
+  const pages = octokit.paginate.iterator(octokit.rest.pulls.list, {
+    ...context2.repo,
+    state: "closed",
+    sort: "updated",
+    direction: "desc",
+    per_page: 100
+  });
+  for await (const { data } of pages) {
+    for (const pull of data) {
+      if (new Date(pull.updated_at) < since) return pulls;
+      pulls.push({
+        number: pull.number,
+        title: pull.title,
+        author: pull.user?.login ?? "ghost",
+        mergeSha: pull.merged_at ? pull.merge_commit_sha : null,
+        head: pull.head.ref,
+        base: pull.base.ref
+      });
+    }
+  }
+  return pulls;
+}
+async function ensureRelease(octokit, { version, sha, notes, exists: exists2 }) {
+  if (exists2) {
+    try {
+      const { data: data2 } = await octokit.rest.repos.getReleaseByTag({ ...context2.repo, tag: version });
+      return data2.html_url;
+    } catch (error2) {
+      if (error2.status !== 404) throw error2;
+    }
+  }
+  const { data } = await octokit.rest.repos.createRelease({
+    ...context2.repo,
+    tag_name: version,
+    target_commitish: sha,
+    name: version,
+    body: notes
+  });
+  return data.html_url;
 }
 
 // src/health.ts
@@ -34937,50 +34982,6 @@ function missingWarning(commits, { from, to }, t) {
   ];
 }
 
-// src/github.ts
-async function closedPulls(octokit, since) {
-  const pulls = [];
-  const pages = octokit.paginate.iterator(octokit.rest.pulls.list, {
-    ...context2.repo,
-    state: "closed",
-    sort: "updated",
-    direction: "desc",
-    per_page: 100
-  });
-  for await (const { data } of pages) {
-    for (const pull of data) {
-      if (new Date(pull.updated_at) < since) return pulls;
-      pulls.push({
-        number: pull.number,
-        title: pull.title,
-        author: pull.user?.login ?? "ghost",
-        mergeSha: pull.merged_at ? pull.merge_commit_sha : null,
-        head: pull.head.ref,
-        base: pull.base.ref
-      });
-    }
-  }
-  return pulls;
-}
-async function ensureRelease(octokit, { version, sha, notes, exists: exists2 }) {
-  if (exists2) {
-    try {
-      const { data: data2 } = await octokit.rest.repos.getReleaseByTag({ ...context2.repo, tag: version });
-      return data2.html_url;
-    } catch (error2) {
-      if (error2.status !== 404) throw error2;
-    }
-  }
-  const { data } = await octokit.rest.repos.createRelease({
-    ...context2.repo,
-    tag_name: version,
-    target_commitish: sha,
-    name: version,
-    body: notes
-  });
-  return data.html_url;
-}
-
 // src/pr-body.ts
 var BLOCK = /<!-- school-of-release:start (\S+) -->[\s\S]*?<!-- school-of-release:end -->/;
 var botVersionIn = (body) => BLOCK.exec(body)?.[1];
@@ -35119,6 +35120,7 @@ var ko = {
   errors: {
     shallow: "\uCEE4\uBC0B \uC774\uB825\uC774 \uBAA8\uB450 \uD544\uC694\uD569\uB2C8\uB2E4. actions/checkout\uC5D0 `fetch-depth: 0`\uC744 \uB123\uC73C\uC138\uC694.",
     noChanges: "\uB9B4\uB9AC\uC2A4\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
+    notPermitted: 'GitHub \uAE30\uBCF8 \uD1A0\uD070\uC73C\uB85C\uB294 \uC774 \uB808\uD3EC\uC5D0 PR\uC744 \uC5F4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uD300 GitHub App\uC744 \uC5F0\uACB0\uD558\uC138\uC694. \uBC29\uBC95\uC740 school-of-release README\uC758 "\uD300 GitHub App \uC5F0\uACB0\uD558\uAE30"\uC5D0 \uC788\uC2B5\uB2C8\uB2E4.',
     noFrom: "\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \uC124\uC815\uC5D0 `branches.from`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.",
     released: (existing, requested) => `\uC774 \uCEE4\uBC0B\uC740 \uC774\uBBF8 \`${existing}\`(\uC73C)\uB85C \uB9B4\uB9AC\uC2A4\uB418\uC5B4 \`${requested}\`(\uC73C)\uB85C \uB2E4\uC2DC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.`,
     titleFormat: (title) => `PR \uC81C\uBAA9 \`${title}\`\uC774(\uAC00) \uC774 \uB808\uD3EC\uC758 \uBC84\uC804 \uD615\uC2DD\uACFC \uB2E4\uB985\uB2C8\uB2E4. \uACE0\uCE58\uAC70\uB098, \uC790\uB3D9 \uACC4\uC0B0\uC744 \uC4F0\uB824\uBA74 \uBC84\uC804\uC774 \uC544\uB2CC \uC81C\uBAA9\uC73C\uB85C \uBC14\uAFB8\uC138\uC694.`,
@@ -35205,6 +35207,7 @@ var en = {
   errors: {
     shallow: "The full commit history is required. Add `fetch-depth: 0` to actions/checkout.",
     noChanges: "There are no changes to release.",
+    notPermitted: "The default GitHub token cannot open PRs in this repository. Connect the team GitHub App. The school-of-release README explains how.",
     noFrom: "To open a release PR, set `branches.from` in the config file.",
     released: (existing, requested) => `This commit is already released as \`${existing}\` and cannot be released again as \`${requested}\`.`,
     titleFormat: (title) => `The PR title \`${title}\` does not match the version format of this repository. Fix it, or change it to a title that is not a version to calculate the version automatically.`,
@@ -35278,11 +35281,8 @@ async function openPull(target) {
     info("\uB9B4\uB9AC\uC2A4\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4.");
     return;
   }
-  const { data: pull } = await octokit.rest.pulls.create({
-    ...context2.repo,
-    head: from,
-    base: to,
-    title: texts.pull.title(from, to)
+  const { data: pull } = await octokit.rest.pulls.create({ ...context2.repo, head: from, base: to, title: texts.pull.title(from, to) }).catch((error2) => {
+    throw explainRefusal(error2, texts);
   });
   info(`\uB9B4\uB9AC\uC2A4 PR: ${pull.html_url}`);
   return pull.html_url;
@@ -35457,7 +35457,36 @@ async function findNewer({ octokit, config }, version) {
   const tags = await octokit.paginate(octokit.rest.repos.listTags, { ...context2.repo, per_page: 100 });
   return newerVersion(schemeOf(config), tags.map(({ name }) => name), version);
 }
-async function openRevert({ octokit, config, branches }, version, sha) {
+var isUntouched = (login, commits) => login.endsWith("[bot]") && commits.length > 0 && commits.every(({ author, committer }) => author?.login === login && [login, "web-flow"].includes(committer?.login ?? ""));
+var listBranches = async (octokit, prefix) => octokit.paginate(octokit.rest.git.listMatchingRefs, { ...context2.repo, ref: `heads/${prefix}`, per_page: 100 });
+async function cleanBranch({ octokit, branches }, { prefix, before, repositoryId, error: error2 }) {
+  let names = `${prefix}*`;
+  try {
+    const created = (await listBranches(octokit, prefix)).filter(({ ref }) => !before?.includes(ref));
+    const [branch] = created;
+    if (!branch) return;
+    names = created.map(({ ref }) => ref.replace("refs/heads/", "")).join("`, `");
+    if (before && created.length === 1 && isPullRefused(error2)) {
+      const { viewer } = await octokit.graphql("{ viewer { login } }");
+      const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+        ...context2.repo,
+        basehead: `${branches.to}...${branch.object.sha}`
+      });
+      if (data.total_commits === data.commits.length && isUntouched(viewer.login, data.commits)) {
+        await octokit.graphql(
+          `mutation ($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }`,
+          { input: { repositoryId, refUpdates: [{ name: branch.ref, beforeOid: branch.object.sha, afterOid: "0".repeat(40) }] } }
+        );
+        return info(`\uAC70\uBD80\uB41C \uB418\uB3CC\uB9AC\uAE30\uC758 \uBE0C\uB79C\uCE58\uB97C \uC9C0\uC6E0\uC2B5\uB2C8\uB2E4: \`${names}\``);
+      }
+    }
+    warning(`\uC774\uBC88 \uC2E4\uD589\uC774 \uB9CC\uB4E0 \uBE0C\uB79C\uCE58\uC778\uC9C0 \uD655\uC2E4\uD558\uC9C0 \uC54A\uC544 \uC9C0\uC6B0\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uD544\uC694 \uC5C6\uC73C\uBA74 \uC9C1\uC811 \uC9C0\uC6B0\uC138\uC694: \`${names}\``);
+  } catch (cause) {
+    warning(`\uB418\uB3CC\uB9AC\uAE30 \uBE0C\uB79C\uCE58\uB97C \uC815\uB9AC\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uB0A8\uC544 \uC788\uC73C\uBA74 \uC9C1\uC811 \uC9C0\uC6B0\uC138\uC694: \`${names}\` (${cause.message})`);
+  }
+}
+async function openRevert(target, version, sha) {
+  const { octokit, config, branches } = target;
   const { data: pulls } = await octokit.rest.repos.listPullRequestsAssociatedWithCommit({
     ...context2.repo,
     commit_sha: sha
@@ -35486,6 +35515,11 @@ async function openRevert({ octokit, config, branches }, version, sha) {
   }
   const texts = TEXTS[config.language];
   const previous = latestTag(schemeOf(config), listTags(), version);
+  const prefix = `revert-${release2.number}-`;
+  const before = await listBranches(octokit, prefix).then(
+    (refs) => refs.map(({ ref }) => ref),
+    () => void 0
+  );
   const { revertPullRequest } = await octokit.graphql(
     `mutation ($input: RevertPullRequestInput!) {
       revertPullRequest(input: $input) { revertPullRequest { url } }
@@ -35506,7 +35540,10 @@ async function openRevert({ octokit, config, branches }, version, sha) {
         )
       }
     }
-  );
+  ).catch(async (error2) => {
+    await cleanBranch(target, { prefix, before, repositoryId: release2.base.repo.node_id, error: error2 });
+    throw explainRefusal(error2, texts);
+  });
   const { url } = revertPullRequest.revertPullRequest;
   info(`\uB418\uB3CC\uB9AC\uAE30 PR: ${url}`);
   return url;
@@ -35645,6 +35682,7 @@ async function checkHealth(config, health, version, sha) {
     }
   } catch (error2) {
     warning(`\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+    if (isPullRefused(error2)) result.reason = TEXTS[config.language].errors.notPermitted;
   }
   const message = unhealthyMessage(context2.repo.repo, version, runUrl(), result, TEXTS[config.language]);
   await notify(webhookUrl(config), message);
