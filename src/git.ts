@@ -22,9 +22,9 @@ export const commitsBetween = (from: string, to: string) =>
 export const commitsMissingFrom = (from: string, to: string) =>
   parseLog(git('log', '-z', '--format=%H%n%P%n%s%n%b', '--no-merges', '--cherry-pick', '--right-only', `${from}...${to}`));
 
-/** 범위에서 가장 오래된 커밋의 시각. */
-export const oldestDate = (from: string, to: string) =>
-  new Date(Math.min(...lines(git('log', '--format=%ct', `${from}..${to}`)).map(Number)) * 1000);
+/** 범위에서 가장 오래된 커밋의 시각. `options` 로 볼 커밋을 고른다. */
+export const oldestDate = (from: string, to: string, ...options: string[]) =>
+  new Date(Math.min(...lines(git('log', '--format=%ct', ...options, `${from}..${to}`)).map(Number)) * 1000);
 
 export const isMergeCommit = (sha: string) => git('log', '-1', '--format=%P', sha).trim().includes(' ');
 export const isShallow = () => git('rev-parse', '--is-shallow-repository').trim() === 'true';
