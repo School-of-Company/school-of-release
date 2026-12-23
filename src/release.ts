@@ -5,15 +5,18 @@ import { calver } from './calver.ts';
 import { countedWarnings, findWarnings, missingWarning } from './checklist.ts';
 import { readChecks } from './checks.ts';
 import type { Commit } from './commits.ts';
-import type { Config } from './config.ts';
+import { CONFIG_PATH, type Config, parseConfig } from './config.ts';
 import {
   commitsBetween,
   commitsMissingFrom,
+  fileAt,
   filesBetween,
   isMergeCommit,
   listTags,
+  mergeCommit,
   migrationChanges,
   oldestDate,
+  parentsOf,
   tagsAt,
 } from './git.ts';
 import { closedPulls, ensureRelease, type Octokit } from './github.ts';
@@ -103,34 +106,46 @@ export async function openPull(target: Target): Promise<string | undefined> {
 }
 
 /**
- * 릴리스 PR의 제목과 본문을 다음 버전과 노트로 채운다.
- * `merge` 는 PR을 머지했을 때의 커밋이고, 첫 부모가 지금의 `to` 브랜치다.
+ * 두 브랜치의 최신 커밋으로 릴리스 PR을 다시 확인한다.
+ * PR 이벤트가 받는 머지 커밋은 `to` 가 바뀌어도 그대로일 수 있어 직접 만들고, 설정도 거기서 읽는다.
  */
-export async function preview(target: Target, pullNumber: number, merge = 'HEAD'): Promise<void> {
+export async function refresh(target: Target, pullNumber: number): Promise<void> {
+  const { from, to } = target.branches;
+  const merge = mergeCommit(`origin/${to}`, `origin/${from}`);
+  if (!merge) return core.info('릴리스 PR에 충돌이 있어 건너뜁니다.');
+  await preview({ ...target, config: parseConfig(fileAt(merge, CONFIG_PATH)) }, pullNumber, merge);
+}
+
+/** 릴리스 PR의 제목과 본문을 다음 버전과 노트로 채운다. `merge` 는 PR을 머지했을 때의 커밋이다. */
+async function preview(target: Target, pullNumber: number, merge: string): Promise<void> {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
   const texts = TEXTS[config.language];
   const pull_number = pullNumber;
+  const [base = '', head = ''] = parentsOf(merge);
   // 이벤트가 생긴 뒤에 사람이 고쳤을 수 있어 최신 내용을 다시 읽는다.
   const { data: pull } = await octokit.rest.pulls.get({ ...context.repo, pull_number });
   // 머지한 뒤에 실행되면 이미 릴리스한 PR을 다음 버전으로 바꾸게 된다.
   if (pull.state === 'closed') return core.info('이미 닫힌 PR이라 건너뜁니다.');
+  // 새 커밋의 이벤트가 따로 온다. 체크 결과와 노트가 다른 커밋을 보지 않게 한다.
+  if (pull.head.sha !== head) return core.info('릴리스 PR의 최신 커밋이 아니라 건너뜁니다.');
+  if (commitsBetween(base, head).length === 0) return core.info('이미 머지한 PR이라 건너뜁니다.');
   const oldBody = pull.body ?? '';
   const botVersion = botVersionIn(oldBody);
   const requested = versionFromTitle(scheme, pull.title, texts, botVersion);
 
   const tags = listTags();
   const previous = latestTag(scheme, tags);
-  const base = previous ?? `${merge}^1`;
-  const changes = await changesBetween(target, base, merge);
+  const since = previous ?? base;
+  const changes = await changesBetween(target, since, merge);
   // 아래는 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
   const missing = config.hotfix
-    ? missingWarning(commitsMissingFrom(`${merge}^2`, `${merge}^1`), { from: pull.head.ref, to: branches.to }, texts)
+    ? missingWarning(commitsMissingFrom(head, base), { from: pull.head.ref, to: branches.to }, texts)
     : [];
-  const migrations = checkMigrations(config.migration ? migrationChanges(base, merge) : [], texts);
+  const migrations = checkMigrations(config.migration ? migrationChanges(since, merge) : [], texts);
   const migrationNotes = migrationWarnings(migrations, texts);
   // 체크 결과는 위험도에만 나온다.
-  const currentChecks = async () => (config.risk && config.checks ? readChecks(pull.head.sha, texts) : undefined);
+  const currentChecks = async () => (config.risk && config.checks ? readChecks(head, texts) : undefined);
   const checks = await currentChecks();
   if (config.risk) {
     changes.risk = riskLine(

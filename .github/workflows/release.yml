@@ -49,7 +49,7 @@ jobs:
       contents: write
       pull-requests: write
     # 미리보기는 PR마다 최신 것만 남기고, 발행은 한 번에 하나씩 끝까지 실행한다.
-    # 기다리는 실행은 하나만 남으므로, 배포 알림과 체크 결과 반영, 일정이 기다리던 발행을 취소하지 않게 따로 둔다.
+    # 기다리는 실행은 하나만 남으므로, 배포 알림과 체크 결과 반영, 일정, push가 기다리던 발행을 취소하지 않게 따로 둔다.
     concurrency:
       group: >-
         school-of-release-${{
@@ -57,6 +57,7 @@ jobs:
         github.event.pull_request.number ||
         github.event.workflow_run.id ||
         github.event_name == 'schedule' && 'schedule' ||
+        github.event_name == 'push' && 'push' ||
         'publish' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
     env:
@@ -68,9 +69,12 @@ jobs:
       result: ${{ steps.release.outputs.result }}
     steps:
       # ref 를 비우면 PR은 머지했을 때의 커밋을, 버튼은 고른 브랜치를 받는다.
+      # push 와 workflow_run 은 비우면 origin 의 브랜치가 이벤트 때의 커밋으로 돌아가므로, 이름을 적어 최신을 받는다.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || '' }}
+          ref: >-
+            ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha ||
+            (github.event_name == 'push' || github.event_name == 'workflow_run') && github.ref || '' }}
           fetch-depth: 0
           persist-credentials: false
       - id: app
