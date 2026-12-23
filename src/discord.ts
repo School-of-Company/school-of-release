@@ -11,6 +11,14 @@ export const deployMessage = (
   run: { name: string; conclusion: string; html_url: string },
 ) => `${RESULTS[run.conclusion] ?? '❌ 배포 실패'} **${repo}** \`${version}\` (${run.name})\n${run.html_url}`;
 
+/** 되돌리기 PR을 열지 못했으면 이유를 볼 수 있는 실행 주소를 넣는다. */
+export const unhealthyMessage = (repo: string, version: string, runUrl: string, pullUrl?: string) =>
+  `🚨 **${repo}** \`${version}\` 배포 후 상태 확인 실패\n${
+    pullUrl
+      ? `되돌리기 PR을 확인하세요.\n${pullUrl}`
+      : `되돌리기 PR을 열지 못했습니다. 직접 되돌려야 합니다.\n${runUrl}`
+  }`;
+
 /** 알림을 보낸다. 알림 때문에 릴리스가 실패로 보이지 않도록 던지지 않고 경고만 남긴다. */
 export async function notify(webhook: string, content: string): Promise<void> {
   if (!webhook) return;
