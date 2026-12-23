@@ -26,7 +26,8 @@ export const commitsMissingFrom = (from: string, to: string) =>
 export const oldestDate = (from: string, to: string, ...options: string[]) =>
   new Date(Math.min(...lines(git('log', '--format=%ct', ...options, `${from}..${to}`)).map(Number)) * 1000);
 
-export const isMergeCommit = (sha: string) => git('log', '-1', '--format=%P', sha).trim().includes(' ');
+export const parentsOf = (sha: string) => git('log', '-1', '--format=%P', sha).trim().split(' ');
+export const isMergeCommit = (sha: string) => parentsOf(sha).length > 1;
 /** 두 커밋을 머지한 커밋을 브랜치 없이 만든다. 충돌하면 비운다. */
 export function mergeCommit(base: string, head: string): string | undefined {
   let tree: string;
