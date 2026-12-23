@@ -16,7 +16,7 @@ const TYPE_TITLES: [title: string, types: string[]][] = [
   ['버그 수정', ['fix']],
   ['내부 개선', ['refactor', 'perf']],
 ];
-const BREAKING = '호환성이 깨지는 변경';
+export const BREAKING = '호환성이 깨지는 변경';
 const OTHERS = '기타';
 const MAX_LENGTH = 50_000;
 
@@ -97,10 +97,13 @@ export function renderNotes(input: {
   pulls: PullRequest[];
   commits: Commit[];
   warnings: string[];
+  /** 릴리스 PR에만 보여준다. */
+  risk?: string;
   /** 이전 버전이 없으면 비운다. */
   compareUrl?: string;
 }): string {
   const notes = [
+    input.risk,
     input.warnings.map((note) => `- ⚠️ ${note}`).join('\n'),
     content(input.style, input.pulls, input.commits) || '변경 내역을 찾지 못했습니다.',
     input.compareUrl && `[이전 버전과 비교](${input.compareUrl})`,
