@@ -122,6 +122,18 @@ checklist:
 | `list` | PR 제목과 작성자 목록 |
 | `summary` | PR 번호의 범위 한 줄 |
 
+### 배포 결과 알림
+
+Discord 웹훅을 등록했다면 배포가 끝났을 때도 알릴 수 있습니다. 배포 workflow는 고치지 않고, `school-of-release.yml`의 `on`에 배포 workflow의 `name`을 적습니다.
+
+```yaml
+workflow_run:
+  workflows: [CD]
+  types: [completed]
+```
+
+릴리스한 커밋의 배포만 알립니다. 이 파일이 기본 브랜치에 있어야 동작합니다.
+
 ### 빠진 긴급 수정 경고
 
 `main`에 바로 넣고 `develop`으로 옮기지 않은 커밋이 있으면 릴리스 PR 맨 위에 보여줍니다. `main`을 `develop`에 머지하거나 cherry-pick으로 옮기면 사라집니다. 설정은 필요 없습니다.

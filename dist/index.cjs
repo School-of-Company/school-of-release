@@ -34341,6 +34341,9 @@ ${problems.map((problem) => `- ${problem}`).join("\n")}`);
 
 // src/discord.ts
 var MAX_LENGTH = 1900;
+var RESULTS = { success: "\u2705 \uBC30\uD3EC \uC131\uACF5", cancelled: "\u26AA \uBC30\uD3EC \uCDE8\uC18C" };
+var deployMessage = (repo, version, run2) => `${RESULTS[run2.conclusion] ?? "\u274C \uBC30\uD3EC \uC2E4\uD328"} **${repo}** \`${version}\` (${run2.name})
+${run2.html_url}`;
 async function notify(webhook, content2) {
   if (!webhook) return;
   try {
@@ -34362,7 +34365,7 @@ var import_node_child_process = require("node:child_process");
 var git = (...args) => (0, import_node_child_process.execFileSync)("git", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 var lines = (text) => text.split("\n").filter(Boolean);
 var listTags = () => lines(git("tag", "--list"));
-var tagsAt = (ref) => lines(git("tag", "--points-at", ref));
+var tagsAt = (sha) => lines(git("for-each-ref", "--format=%(refname:short) %(objectname) %(*objectname)", "refs/tags")).map((line) => line.split(" ")).filter(([, ...objects]) => objects.includes(sha)).map(([tag = ""]) => tag);
 var commitsBetween = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", `${from}..${to}`));
 var commitsMissingFrom = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", "--no-merges", "--cherry-pick", "--right-only", `${from}...${to}`));
 var oldestDate = (from, to) => new Date(Math.min(...lines(git("log", "--format=%ct", `${from}..${to}`)).map(Number)) * 1e3);
@@ -34782,9 +34785,16 @@ async function onButton() {
   const requested = getInput("version").replace(/^(?=\d)/, "v");
   await release(targetOf(config, to), context2.sha, requested ? { requested } : {});
 }
+async function onDeploy(run2) {
+  if (run2.conclusion === "skipped") return info("\uAC74\uB108\uB6F4 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+  const version = latestTag(schemeOf(readConfig()), tagsAt(run2.head_sha));
+  if (!version) return info("\uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B\uC758 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+  await notify(webhookUrl(), deployMessage(context2.repo.repo, version, run2));
+}
 async function run() {
   if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);
   if (context2.eventName === "workflow_dispatch") return onButton();
+  if (context2.eventName === "workflow_run") return onDeploy(context2.payload.workflow_run);
   if (context2.eventName === "schedule") return openReleasePull(readConfig());
   throw new Error(`\`${context2.eventName}\` \uC774\uBCA4\uD2B8\uB294 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
 }

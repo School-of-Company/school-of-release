@@ -6,7 +6,12 @@ const git = (...args: string[]) =>
 const lines = (text: string) => text.split('\n').filter(Boolean);
 
 export const listTags = () => lines(git('tag', '--list'));
-export const tagsAt = (ref: string) => lines(git('tag', '--points-at', ref));
+/** 커밋에 붙은 태그. 받아 온 이력에 없는 커밋이어도 실패하지 않는다. */
+export const tagsAt = (sha: string) =>
+  lines(git('for-each-ref', '--format=%(refname:short) %(objectname) %(*objectname)', 'refs/tags'))
+    .map((line) => line.split(' '))
+    .filter(([, ...objects]) => objects.includes(sha))
+    .map(([tag = '']) => tag);
 
 /** `from` 이후 `to` 까지의 커밋. 최신 커밋이 먼저 온다. */
 export const commitsBetween = (from: string, to: string) =>

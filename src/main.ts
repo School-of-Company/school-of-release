@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
 import { type Config, parseConfig } from './config.ts';
-import { notify } from './discord.ts';
-import { isShallow } from './git.ts';
-import { openPull, preview, publish, type Released, type Target } from './release.ts';
+import { deployMessage, notify } from './discord.ts';
+import { isShallow, tagsAt } from './git.ts';
+import { openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
+import { latestTag } from './scheme.ts';
 
 const CONFIG_PATH = '.github/school-of-release.yml';
 
@@ -102,9 +103,18 @@ async function onButton() {
   await release(targetOf(config, to), context.sha, requested ? { requested } : {});
 }
 
+/** 다른 workflow 로 하는 배포가 끝나면 그 커밋의 버전과 결과를 알린다. */
+async function onDeploy(run: Parameters<typeof deployMessage>[2] & { head_sha: string }) {
+  if (run.conclusion === 'skipped') return core.info('건너뛴 배포라 알리지 않습니다.');
+  const version = latestTag(schemeOf(readConfig()), tagsAt(run.head_sha));
+  if (!version) return core.info('릴리스하지 않은 커밋의 배포라 알리지 않습니다.');
+  await notify(webhookUrl(), deployMessage(context.repo.repo, version, run));
+}
+
 async function run() {
   if (context.payload.pull_request) return onPullRequest(context.payload.pull_request);
   if (context.eventName === 'workflow_dispatch') return onButton();
+  if (context.eventName === 'workflow_run') return onDeploy(context.payload.workflow_run);
   if (context.eventName === 'schedule') return openReleasePull(readConfig());
   throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
 }
