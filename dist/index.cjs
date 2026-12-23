@@ -34203,6 +34203,7 @@ var PASSED = ["success", "neutral", "skipped"];
 var MAX_NAMES = 10;
 var MAX_NAME_LENGTH = 80;
 var SAME_EVENT_MS = 5e3;
+var CHAIN_MS = 5e3;
 var isSame = (a, b) => a.name === b.name && a.app?.id === b.app?.id;
 function latestChecks(runs, suites, own) {
   const createdAt = new Map(suites.map((suite) => [suite.id, Date.parse(suite.created_at)]));
@@ -34258,6 +34259,27 @@ async function readChecks(sha, t) {
 function workflowRunKind(run2, { ci, deploy }, repo) {
   if (ci.includes(run2.name)) return run2.head_repository?.full_name === repo ? "ci" : void 0;
   return deploy.includes(run2.name) && run2.event !== "pull_request" ? "deploy" : void 0;
+}
+function isStartedBy(suites, createdAt, release2) {
+  const ended = suites.filter(({ app, status, updated_at }) => {
+    const elapsed = Date.parse(createdAt) - Date.parse(updated_at ?? "");
+    return app?.slug === "github-actions" && status === "completed" && elapsed >= 0 && elapsed <= CHAIN_MS;
+  });
+  return ended.length > 0 && ended.every(({ head_sha, head_branch }) => head_sha === release2.sha && release2.refs.includes(head_branch ?? ""));
+}
+async function isReleaseDeploy(run2, release2) {
+  try {
+    const octokit = getOctokit(getInput("check_token", { required: true }));
+    const suites = await Promise.all(
+      [.../* @__PURE__ */ new Set([release2.sha, run2.head_sha])].map(
+        (ref) => octokit.paginate(octokit.rest.checks.listSuitesForRef, { ...context2.repo, ref, per_page: 100 })
+      )
+    );
+    return isStartedBy(suites.flat(), run2.created_at, release2);
+  } catch (error2) {
+    warning(`\uBC30\uD3EC\uB97C \uC2DC\uC791\uD55C workflow\uB97C \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+    return false;
+  }
 }
 
 // src/comment.ts
@@ -34541,6 +34563,7 @@ var git = (...args) => (0, import_node_child_process.execFileSync)("git", args, 
 var lines = (text) => text.split("\n").filter(Boolean);
 var listTags = () => lines(git("tag", "--list"));
 var tagsAt = (sha) => lines(git("for-each-ref", "--format=%(refname:short) %(objectname) %(*objectname)", "refs/tags")).map((line) => line.split(" ")).filter(([, ...objects]) => objects.includes(sha)).map(([tag = ""]) => tag);
+var commitAt = (ref) => git("rev-parse", "--verify", `${ref}^{commit}`).trim();
 var commitsBetween = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", `${from}..${to}`));
 var commitsMissingFrom = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", "--no-merges", "--cherry-pick", "--right-only", `${from}...${to}`));
 var oldestDate = (from, to, ...options) => new Date(Math.min(...lines(git("log", "--format=%ct", ...options, `${from}..${to}`)).map(Number)) * 1e3);
@@ -35582,10 +35605,20 @@ async function onButton() {
 }
 async function onDeploy(config, run2) {
   if (run2.conclusion === "skipped") return info("\uAC74\uB108\uB6F4 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-  const version = latestTag(schemeOf(config), tagsAt(run2.head_sha));
-  if (!version) return info("\uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B\uC758 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+  const isChained = run2.event === "workflow_run";
+  const to = releaseBranch(config);
+  const sha = isChained ? commitAt(`origin/${to}`) : run2.head_sha;
+  const version = latestTag(schemeOf(config), tagsAt(sha));
+  if (!version) {
+    return info(
+      isChained ? `\`${to}\`\uC758 \uCD5C\uC2E0 \uCEE4\uBC0B\uC5D0 \uBC84\uC804\uC774 \uC5C6\uC5B4, \uC5B4\uB290 \uBC84\uC804\uC758 \uBC30\uD3EC\uC778\uC9C0 \uC54C \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.` : "\uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B\uC758 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."
+    );
+  }
+  if (isChained && !await isReleaseDeploy(run2, { sha, refs: [to, version] })) {
+    return info(`\`${version}\`\uC758 workflow\uAC00 \uB05D\uB098\uACE0 \uBC14\uB85C \uC2DC\uC791\uD55C \uBC30\uD3EC\uC778\uC9C0 \uD655\uC2E4\uD558\uC9C0 \uC54A\uC544 \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
+  }
   await notify(webhookUrl(config), deployMessage(context2.repo.repo, version, run2, TEXTS[config.language]));
-  if (config.health && run2.conclusion === "success") await checkHealth(config, config.health, version, run2.head_sha);
+  if (config.health && run2.conclusion === "success") await checkHealth(config, config.health, version, sha);
 }
 async function checkHealth(config, health, version, sha) {
   if (await isHealthy(health)) return info(`\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC\uAC00 \uC815\uC0C1\uC785\uB2C8\uB2E4.`);

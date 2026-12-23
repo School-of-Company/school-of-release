@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type CheckRun, latestChecks, summarizeChecks, workflowRunKind } from './checks.ts';
+import { type CheckRun, isStartedBy, latestChecks, summarizeChecks, workflowRunKind } from './checks.ts';
 import { TEXTS } from './texts.ts';
 
 const check = (name: string, conclusion: string | null = 'success', extra: Partial<CheckRun> = {}): CheckRun => ({
@@ -79,4 +79,29 @@ test.each([
   ['설정에 적지 않은 workflow', { ...run, name: 'Lint', event: 'push' }, undefined],
 ])('%s', (_, input, kind) => {
   expect(workflowRunKind(input, { ci: ['CI'], deploy: ['CD'] }, 'o/r')).toBe(kind);
+});
+
+const suite = (updated_at: string, extra = {}) => ({
+  head_sha: 'release',
+  head_branch: 'main',
+  status: 'completed',
+  updated_at: `2026-12-23T${updated_at}Z`,
+  app: { slug: 'github-actions' },
+  ...extra,
+});
+const onDevelop = { head_sha: 'dev', head_branch: 'develop' };
+test.each([
+  ['릴리스 커밋의 CI가 끝나고 바로 시작', [suite('05:44:52'), suite('05:46:48')], true],
+  ['릴리스 태그의 CI가 끝나고 바로 시작', [suite('05:46:48', { head_branch: 'v1.0.0' })], true],
+  ['릴리스 커밋의 CI는 오래전에 끝남', [suite('05:46:44')], false],
+  ['릴리스 커밋의 CI가 배포보다 늦게 끝남', [suite('05:46:51')], false],
+  ['아직 끝나지 않음', [suite('05:46:48', { status: 'in_progress' })], false],
+  ['develop의 CI가 끝나고 시작', [suite('05:40:00'), suite('05:46:48', onDevelop)], false],
+  ['두 브랜치의 CI가 함께 끝남', [suite('05:46:48'), suite('05:46:47', onDevelop)], false],
+  ['develop이 릴리스 커밋과 같음', [suite('05:46:48', { head_branch: 'develop' })], false],
+  ['main의 다른 커밋', [suite('05:46:48', { head_sha: 'hotfix' })], false],
+  ['Actions가 아닌 앱', [suite('05:46:48', { app: { slug: 'vercel' } })], false],
+  ['기록 없음', [], false],
+])('이어서 시작한 배포: %s', (_, suites, expected) => {
+  expect(isStartedBy(suites, '2026-12-23T05:46:50Z', { sha: 'release', refs: ['main', 'v1.0.0'] })).toBe(expected);
 });

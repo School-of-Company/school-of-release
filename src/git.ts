@@ -14,6 +14,8 @@ export const tagsAt = (sha: string) =>
     .filter(([, ...objects]) => objects.includes(sha))
     .map(([tag = '']) => tag);
 
+export const commitAt = (ref: string) => git('rev-parse', '--verify', `${ref}^{commit}`).trim();
+
 /** `from` 이후 `to` 까지의 커밋. 최신 커밋이 먼저 온다. */
 export const commitsBetween = (from: string, to: string) =>
   parseLog(git('log', '-z', '--format=%H%n%P%n%s%n%b', `${from}..${to}`));
