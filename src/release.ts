@@ -8,6 +8,7 @@ import { commitsBetween, commitsMissingFrom, filesBetween, isMergeCommit, listTa
 import { closedPulls, ensureRelease, type Octokit } from './github.ts';
 import { type PullRequest, pullsInRange, renderNotes } from './notes.ts';
 import { botVersionIn, writeNotes } from './pr-body.ts';
+import { riskLine } from './risk.ts';
 import { latestTag, type Scheme } from './scheme.ts';
 import { semver } from './semver.ts';
 import { nextVersion, versionFromTitle } from './version.ts';
@@ -25,6 +26,8 @@ interface Changes {
   commits: Commit[];
   pulls: PullRequest[];
   warnings: string[];
+  fileCount: number;
+  risk?: string;
 }
 
 async function changesBetween(
@@ -34,10 +37,12 @@ async function changesBetween(
 ): Promise<Changes> {
   const commits = commitsBetween(from, to);
   if (commits.length === 0) throw new Error('릴리스할 변경이 없습니다.');
+  const files = filesBetween(from, to);
   return {
     commits,
     pulls: pullsInRange(await closedPulls(octokit, oldestDate(from, to)), commits, branches),
-    warnings: findWarnings(config.checklist, filesBetween(from, to)),
+    warnings: findWarnings(config.checklist, files),
+    fileCount: files.length,
   };
 }
 
@@ -105,8 +110,9 @@ export async function preview(target: Target, pullNumber: number): Promise<void>
   const previous = latestTag(scheme, tags);
   // HEAD 는 PR을 머지했을 때의 커밋이고, 첫 부모가 지금의 `to` 브랜치다.
   const changes = await changesBetween(target, previous ?? 'HEAD^1', 'HEAD');
-  // 지금 고쳐야 할 일이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
+  // 아래 둘은 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
   const missing = missingWarning(commitsMissingFrom('HEAD^2', 'HEAD^1'), { from: pull.head.ref, to: branches.to });
+  changes.risk = riskLine({ ...changes, checklist: changes.warnings, hasMissing: missing.length > 0 });
   changes.warnings.unshift(...missing);
   const version = nextVersion({
     scheme,
@@ -171,7 +177,7 @@ export async function publish(target: Target, sha: string, source: Source): Prom
   // 버튼으로 하는 첫 릴리스는 어디부터가 이번 변경인지 알 수 없다.
   const isFirstManual = !pull && !previous;
   const changes: Changes = isFirstManual
-    ? { commits: [], pulls: [], warnings: [] }
+    ? { commits: [], pulls: [], warnings: [], fileCount: 0 }
     : await changesBetween(target, previous ?? `${sha}^1`, to);
   const version =
     existing ??

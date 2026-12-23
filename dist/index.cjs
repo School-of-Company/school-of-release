@@ -34197,6 +34197,24 @@ function getOctokit(token, options, ...additionalPlugins) {
   return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 
+// src/comment.ts
+async function commentOnPulls(octokit, { version, url, pulls }) {
+  const marker = `<!-- school-of-release:comment ${version} -->`;
+  const body = `\uC774 PR\uC740 [${version}](${url}) \uB9B4\uB9AC\uC2A4\uC5D0 \uD3EC\uD568\uB418\uC5C8\uC2B5\uB2C8\uB2E4.
+
+${marker}`;
+  for (const number of pulls) {
+    const issue2 = { ...context2.repo, issue_number: number };
+    try {
+      const comments = await octokit.paginate(octokit.rest.issues.listComments, { ...issue2, per_page: 100 });
+      if (comments.some((comment) => comment.body?.includes(marker))) continue;
+      await octokit.rest.issues.createComment({ ...issue2, body });
+    } catch (error2) {
+      warning(`#${number}\uC5D0 \uBC84\uC804 \uB313\uAE00\uC744 \uB0A8\uAE30\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+    }
+  }
+}
+
 // src/config.ts
 var import_yaml = __toESM(require_dist(), 1);
 
@@ -34267,7 +34285,7 @@ function parseConfig(text) {
       }
     }
   };
-  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "remind"]);
+  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "remind"]);
   if (raw.version !== 1) problems.push("`version`: 1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   if (raw.scheme !== "calver" && raw.scheme !== "semver") {
     problems.push("`scheme`: calver \uB610\uB294 semver\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
@@ -34331,6 +34349,8 @@ function parseConfig(text) {
       if (!isText(item.note)) problems.push(`\`${name}.note\`: \uBCF4\uC5EC\uC904 \uBB38\uAD6C\uB97C \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.`);
     });
   }
+  const comment = raw.comment ?? false;
+  if (typeof comment !== "boolean") problems.push("`comment`: true \uB610\uB294 false\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
   const { remind: remind2 } = raw;
   if (remind2 !== void 0) {
     if (!isFields(remind2) || remind2.pulls === void 0 && remind2.days === void 0) {
@@ -34350,7 +34370,7 @@ function parseConfig(text) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { notes, branches, checklist, remind: remind2 };
+  const common = { notes, branches, checklist, comment, remind: remind2 };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
@@ -34470,6 +34490,7 @@ function content(style, pulls, commits) {
 }
 function renderNotes(input) {
   const notes = [
+    input.risk,
     input.warnings.map((note) => `- \u26A0\uFE0F ${note}`).join("\n"),
     content(input.style, input.pulls, input.commits) || "\uBCC0\uACBD \uB0B4\uC5ED\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
     input.compareUrl && `[\uC774\uC804 \uBC84\uC804\uACFC \uBE44\uAD50](${input.compareUrl})`
@@ -34553,6 +34574,24 @@ function writeNotes(body, version, notes) {
 ${block}`;
 }
 
+// src/risk.ts
+var LARGE_COMMITS = 50;
+var LARGE_FILES = 100;
+function riskLine(input) {
+  const isBreaking = input.commits.flatMap(parseChanges).some(({ breaking }) => breaking);
+  const count = input.commits.filter(({ isMerge }) => !isMerge).length;
+  const isLarge = count >= LARGE_COMMITS || input.fileCount >= LARGE_FILES;
+  const reasons = [
+    ...isBreaking ? [BREAKING] : [],
+    ...input.hasMissing ? ["\uBE60\uC9C4 \uAE34\uAE09 \uC218\uC815"] : [],
+    ...input.checklist.map((note) => note.trim().replace(/\s+/g, " ")),
+    ...isLarge ? [`\uD070 \uBCC0\uACBD(\uCEE4\uBC0B ${count}\uAC1C, \uD30C\uC77C ${input.fileCount}\uAC1C)`] : []
+  ];
+  if (reasons.length === 0) return "\u{1F7E2} **\uD2B9\uC774 \uC0AC\uD56D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4**: \uC810\uAC80\uD55C \uD56D\uBAA9\uC5D0 \uD574\uB2F9\uD558\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4";
+  const isHigh = isBreaking || input.hasMissing || reasons.length > 1;
+  return `${isHigh ? "\u{1F534} **\uC8FC\uC758\uD574\uC11C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**" : "\u{1F7E1} **\uD655\uC778\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**"}: ${reasons.join(", ")}`;
+}
+
 // src/scheme.ts
 function latestTag(scheme, tags, below) {
   return tags.filter((tag) => scheme.isVersion(tag) && (below === void 0 || scheme.compare(tag, below) < 0)).sort(scheme.compare).at(-1);
@@ -34601,10 +34640,12 @@ var schemeOf = (config) => config.scheme === "calver" ? calver(config.format) : 
 async function changesBetween({ octokit, config, branches }, from, to) {
   const commits = commitsBetween(from, to);
   if (commits.length === 0) throw new Error("\uB9B4\uB9AC\uC2A4\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  const files = filesBetween(from, to);
   return {
     commits,
     pulls: pullsInRange(await closedPulls(octokit, oldestDate(from, to)), commits, branches),
-    warnings: findWarnings(config.checklist, filesBetween(from, to))
+    warnings: findWarnings(config.checklist, files),
+    fileCount: files.length
   };
 }
 function notesFor(config, changes, version, previous) {
@@ -34662,6 +34703,7 @@ async function preview(target, pullNumber) {
   const previous = latestTag(scheme, tags);
   const changes = await changesBetween(target, previous ?? "HEAD^1", "HEAD");
   const missing = missingWarning(commitsMissingFrom("HEAD^2", "HEAD^1"), { from: pull.head.ref, to: branches.to });
+  changes.risk = riskLine({ ...changes, checklist: changes.warnings, hasMissing: missing.length > 0 });
   changes.warnings.unshift(...missing);
   const version = nextVersion({
     scheme,
@@ -34696,7 +34738,7 @@ async function publish(target, sha, source) {
     );
   }
   const isFirstManual = !pull && !previous;
-  const changes = isFirstManual ? { commits: [], pulls: [], warnings: [] } : await changesBetween(target, previous ?? `${sha}^1`, to);
+  const changes = isFirstManual ? { commits: [], pulls: [], warnings: [], fileCount: 0 } : await changesBetween(target, previous ?? `${sha}^1`, to);
   const version = existing ?? nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } });
   const notes = isFirstManual ? "\uCCAB \uB9B4\uB9AC\uC2A4\uC785\uB2C8\uB2E4." : notesFor(config, changes, version, previous);
   const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== void 0 });
@@ -34809,11 +34851,12 @@ ${runUrl}`);
     throw error2;
   }
 }
-var release = (...args) => notifyFailure("\uB9B4\uB9AC\uC2A4", async () => {
-  const released = await publish(...args);
+var release = (...[target, sha, source]) => notifyFailure("\uB9B4\uB9AC\uC2A4", async () => {
+  const released = await publish(target, sha, source);
   setOutputs(released);
   await notify(webhookUrl(), `\u{1F680} **${context2.repo.repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
 ${released.url}`);
+  if (target.config.comment) await commentOnPulls(target.octokit, released);
 });
 var openReleasePull = (config) => notifyFailure("\uB9B4\uB9AC\uC2A4 PR \uC5F4\uAE30", async () => {
   const url = await openPull(targetOf(config, releaseBranch(config)));
