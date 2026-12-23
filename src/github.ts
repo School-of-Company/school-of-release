@@ -1,7 +1,16 @@
 import { context, getOctokit } from '@actions/github';
 import type { PullRequest } from './notes.ts';
+import type { Texts } from './texts.ts';
 
 export type Octokit = ReturnType<typeof getOctokit>;
+
+/** 기본 토큰으로 PR을 여는 것을 GitHub 가 거부한 오류인지. */
+export const isPullRefused = (error: unknown): boolean =>
+  (error as Error).message.includes('GitHub Actions is not permitted to create or approve pull requests');
+
+/** PR 열기가 거부된 오류면 원문 뒤에 해결 방법을 붙인다. */
+export const explainRefusal = (error: Error, { errors }: Texts): Error =>
+  isPullRefused(error) ? new Error(`${error.message}\n${errors.notPermitted}`, { cause: error }) : error;
 
 /** `since` 이후에 바뀐 닫힌 PR. PR은 머지된 뒤에만 범위에 들어오므로 그보다 오래된 것은 볼 필요가 없다. */
 export async function closedPulls(octokit: Octokit, since: Date): Promise<PullRequest[]> {

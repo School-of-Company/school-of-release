@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { calver } from './calver.ts';
-import { isRevertOf, newerVersion, revertBody } from './revert.ts';
+import { isRevertOf, isUntouched, newerVersion, revertBody } from './revert.ts';
 import { semver } from './semver.ts';
 import { TEXTS } from './texts.ts';
 
@@ -35,4 +35,24 @@ test.each([
 
 test('릴리스 태그가 없으면 최신 버전을 모르므로 던진다', () => {
   expect(() => newerVersion(semver(new Map()), ['latest'], 'v1.0.0')).toThrow('최신 릴리스');
+});
+
+const BOT = 'github-actions[bot]';
+const by = (author: string | null, committer: string | null) => ({
+  author: author === null ? null : { login: author },
+  committer: committer === null ? null : { login: committer },
+});
+
+test.each([
+  ['GitHub가 봇 이름으로 만든 커밋', BOT, [by(BOT, 'web-flow')], true],
+  ['봇이 직접 만든 커밋', BOT, [by(BOT, BOT)], true],
+  ['사람이 커밋을 더 올림', BOT, [by(BOT, 'web-flow'), by('hamin', 'hamin')], false],
+  ['사람이 봇의 커밋을 고쳐 올림', BOT, [by(BOT, 'hamin')], false],
+  ['사람이 누른 Revert 버튼', BOT, [by('hamin', 'web-flow')], false],
+  ['다른 봇', BOT, [by('other[bot]', 'web-flow')], false],
+  ['계정을 알 수 없는 커밋', BOT, [by(null, null)], false],
+  ['커밋이 없음', BOT, [], false],
+  ['개인 토큰은 봇과 사람을 구분할 수 없음', 'hamin', [by('hamin', 'web-flow')], false],
+])('되돌리기 브랜치에 봇의 커밋만 있는지: %s', (_, login, commits, expected) => {
+  expect(isUntouched(login, commits)).toBe(expected);
 });

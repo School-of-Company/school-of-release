@@ -20,6 +20,9 @@ test('상태 확인 실패는 되돌리기 PR이 있으면 PR을, 없으면 직�
   expect(unhealthyMessage('server', 'v1.0.0', 'https://run', {}, TEXTS.ko)).toBe(
     '🚨 **server** `v1.0.0` 배포 후 상태 확인 실패\n되돌리기 PR을 열지 못했습니다. 직접 되돌려야 합니다.\nhttps://run',
   );
+  expect(unhealthyMessage('server', 'v1.0.0', 'https://run', { reason: '이유' }, TEXTS.ko)).toBe(
+    '🚨 **server** `v1.0.0` 배포 후 상태 확인 실패\n되돌리기 PR을 열지 못했습니다. 직접 되돌려야 합니다.\n이유\nhttps://run',
+  );
 });
 
 test('더 높은 버전이 있으면 되돌리라고 하지 않고 확인하라고 알린다', () => {

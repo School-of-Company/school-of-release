@@ -2,6 +2,7 @@ import * as core from '@actions/core';
 import { context } from '@actions/github';
 import { findWarnings } from './checklist.ts';
 import { filesBetween, listTags } from './git.ts';
+import { explainRefusal, isPullRefused } from './github.ts';
 import { schemeOf, type Target } from './release.ts';
 import { latestTag, type Scheme } from './scheme.ts';
 import { TEXTS, type Texts } from './texts.ts';
@@ -51,8 +52,59 @@ export async function findNewer({ octokit, config }: Target, version: string): P
   return newerVersion(schemeOf(config), tags.map(({ name }) => name), version);
 }
 
+type Account = { login?: string } | null;
+
+/**
+ * 봇의 커밋만 있는 브랜치인지. 사람이 고친 커밋은 작성자가 봇이어도 커미터가 사람이다.
+ * `web-flow` 는 GitHub 가 대신 만든 커밋의 커미터다.
+ */
+export const isUntouched = (login: string, commits: { author: Account; committer: Account }[]): boolean =>
+  login.endsWith('[bot]') &&
+  commits.length > 0 &&
+  commits.every(({ author, committer }) => author?.login === login && [login, 'web-flow'].includes(committer?.login ?? ''));
+
+const listBranches = async (octokit: Target['octokit'], prefix: string) =>
+  octokit.paginate(octokit.rest.git.listMatchingRefs, { ...context.repo, ref: `heads/${prefix}`, per_page: 100 });
+
+/**
+ * GitHub 는 PR을 거부해도 먼저 만든 브랜치를 남긴다. 이번 실행이 만든 것이 확실할 때만 지운다.
+ * 원래 오류를 가리지 않도록 던지지 않는다.
+ */
+async function cleanBranch(
+  { octokit, branches }: Target,
+  { prefix, before, repositoryId, error }: { prefix: string; before: string[] | undefined; repositoryId: string; error: Error },
+): Promise<void> {
+  let names = `${prefix}*`;
+  try {
+    const created = (await listBranches(octokit, prefix)).filter(({ ref }) => !before?.includes(ref));
+    const [branch] = created;
+    if (!branch) return;
+    names = created.map(({ ref }) => ref.replace('refs/heads/', '')).join('`, `');
+    // 다른 오류는 PR이 열렸는지 알 수 없고, 둘 이상이면 어느 것을 만들었는지 알 수 없다.
+    if (before && created.length === 1 && isPullRefused(error)) {
+      const { viewer } = await octokit.graphql<{ viewer: { login: string } }>('{ viewer { login } }');
+      const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+        ...context.repo,
+        basehead: `${branches.to}...${branch.object.sha}`,
+      });
+      if (data.total_commits === data.commits.length && isUntouched(viewer.login, data.commits)) {
+        // 확인한 뒤에 누가 push했으면 `beforeOid` 가 달라 지워지지 않는다.
+        await octokit.graphql(
+          `mutation ($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }`,
+          { input: { repositoryId, refUpdates: [{ name: branch.ref, beforeOid: branch.object.sha, afterOid: '0'.repeat(40) }] } },
+        );
+        return core.info(`거부된 되돌리기의 브랜치를 지웠습니다: \`${names}\``);
+      }
+    }
+    core.warning(`이번 실행이 만든 브랜치인지 확실하지 않아 지우지 않았습니다. 필요 없으면 직접 지우세요: \`${names}\``);
+  } catch (cause) {
+    core.warning(`되돌리기 브랜치를 정리하지 못했습니다. 남아 있으면 직접 지우세요: \`${names}\` (${(cause as Error).message})`);
+  }
+}
+
 /** 릴리스 PR을 되돌리는 PR의 주소. 이미 있으면 새로 열지 않는다. 열 수 없으면 이유를 던진다. */
-export async function openRevert({ octokit, config, branches }: Target, version: string, sha: string): Promise<string> {
+export async function openRevert(target: Target, version: string, sha: string): Promise<string> {
+  const { octokit, config, branches } = target;
   const { data: pulls } = await octokit.rest.repos.listPullRequestsAssociatedWithCommit({
     ...context.repo,
     commit_sha: sha,
@@ -85,6 +137,12 @@ export async function openRevert({ octokit, config, branches }: Target, version:
 
   const texts = TEXTS[config.language];
   const previous = latestTag(schemeOf(config), listTags(), version);
+  const prefix = `revert-${release.number}-`;
+  // 읽지 못해도 PR은 연다. 거부되면 브랜치를 지우지 않고 로그에만 남긴다.
+  const before = await listBranches(octokit, prefix).then(
+    (refs) => refs.map(({ ref }) => ref),
+    () => undefined,
+  );
   const { revertPullRequest } = await octokit.graphql<{ revertPullRequest: { revertPullRequest: { url: string } } }>(
     `mutation ($input: RevertPullRequestInput!) {
       revertPullRequest(input: $input) { revertPullRequest { url } }
@@ -105,7 +163,10 @@ export async function openRevert({ octokit, config, branches }: Target, version:
         ),
       },
     },
-  );
+  ).catch(async (error: Error) => {
+    await cleanBranch(target, { prefix, before, repositoryId: release.base.repo.node_id, error });
+    throw explainRefusal(error, texts);
+  });
   const { url } = revertPullRequest.revertPullRequest;
   core.info(`되돌리기 PR: ${url}`);
   return url;

@@ -6,6 +6,7 @@ import { commentOnPulls } from './comment.ts';
 import { type Config, parseConfig } from './config.ts';
 import { deployMessage, notify, targetName, unhealthyMessage } from './discord.ts';
 import { fileAt, isShallow, mergeCommit, tagsAt } from './git.ts';
+import { isPullRefused } from './github.ts';
 import { isHealthy } from './health.ts';
 import { openedPull, openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
 import { findReminder, scheduledTasks } from './remind.ts';
@@ -162,6 +163,7 @@ async function checkHealth(config: Config, health: NonNullable<Config['health']>
     }
   } catch (error) {
     core.warning(`되돌리기 PR을 열지 못했습니다: ${(error as Error).message}`);
+    if (isPullRefused(error)) result.reason = TEXTS[config.language].errors.notPermitted;
   }
   const message = unhealthyMessage(context.repo.repo, version, runUrl(), result, TEXTS[config.language]);
   await notify(webhookUrl(config), message);
