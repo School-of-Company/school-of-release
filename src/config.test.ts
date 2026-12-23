@@ -22,6 +22,12 @@ test('semver의 bump는 기본값에 덮어쓴다', () => {
   });
 });
 
+test('health.minutes를 적지 않으면 3분이다', () => {
+  const text = 'version: 1\nscheme: calver\nhealth: { url: "https://x.kr/health"';
+  expect(parseConfig(`${text} }`).health).toEqual({ url: 'https://x.kr/health', minutes: 3 });
+  expect(parseConfig(`${text}, minutes: 5 }`).health?.minutes).toBe(5);
+});
+
 test('틀린 곳을 한 번에 모두 알려준다', () => {
   const text = 'version: 2\nscheme: date\nnote: list\nchecklist: [{ paths: [], note: "" }]';
   for (const key of ['`version`', '`scheme`', '`note`', '`checklist[0].paths`', '`checklist[0].note`']) {
@@ -37,6 +43,14 @@ test.each([
   ['scheme: calver\ncomment: "yes"', '`comment`'],
   ['scheme: calver\nci: CI', '`ci`'],
   ['scheme: calver\nci: [""]', '`ci`'],
+  ['scheme: calver\nhealth: https://x.kr', '`health`'],
+  ['scheme: calver\nhealth: { minutes: 3 }', '`health.url`'],
+  ['scheme: calver\nhealth: { url: "ftp://x.kr" }', '`health.url`'],
+  ['scheme: calver\nhealth: { url: "https://" }', '`health.url`'],
+  ['scheme: calver\nhealth: { url: "https://x.kr", minutes: 6 }', '`health.minutes`'],
+  ['scheme: calver\nhealth: { url: "https://x.kr", minutes: 0 }', '`health.minutes`'],
+  ['scheme: calver\nhealth: { url: "https://x.kr", minutes: 1.5 }', '`health.minutes`'],
+  ['scheme: calver\nhealth: { url: "https://x.kr", retry: 1 }', '`health.retry`'],
   ['scheme: calver\nbranches: { from: main, to: main }', '`branches`'],
   ['scheme: calver\nremind:', '`remind`'],
   ['scheme: calver\nremind: {}', '`remind`'],

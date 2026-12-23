@@ -34327,6 +34327,7 @@ function calver(format) {
 // src/config.ts
 var NOTES = ["scope", "type", "list", "summary"];
 var LEVELS = ["major", "minor", "patch"];
+var MAX_HEALTH_MINUTES = 5;
 var isFields = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isText = (value) => typeof value === "string" && value.trim() !== "";
 function parseConfig(text) {
@@ -34345,7 +34346,7 @@ function parseConfig(text) {
       }
     }
   };
-  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "ci", "remind"]);
+  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "ci", "health", "remind"]);
   if (raw.version !== 1) problems.push("`version`: 1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   if (raw.scheme !== "calver" && raw.scheme !== "semver") {
     problems.push("`scheme`: calver \uB610\uB294 semver\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
@@ -34413,6 +34414,20 @@ function parseConfig(text) {
   if (typeof comment !== "boolean") problems.push("`comment`: true \uB610\uB294 false\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
   const ci = raw.ci ?? [];
   if (!Array.isArray(ci) || !ci.every(isText)) problems.push("`ci`: workflow \uC774\uB984\uC758 \uBAA9\uB85D\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  let health;
+  if (raw.health !== void 0 && !isFields(raw.health)) {
+    problems.push("`health`: `url`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  } else if (raw.health) {
+    const { url, minutes = 3 } = raw.health;
+    checkKeys(raw.health, ["url", "minutes"], "health.");
+    if (!isText(url) || !/^https?:\/\//i.test(url) || !URL.canParse(url)) {
+      problems.push("`health.url`: http \uB610\uB294 https \uC8FC\uC18C\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+    }
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_HEALTH_MINUTES) {
+      problems.push(`\`health.minutes\`: 1\uBD80\uD130 ${MAX_HEALTH_MINUTES}\uAE4C\uC9C0\uC758 \uC815\uC218\uC5EC\uC57C \uD569\uB2C8\uB2E4.`);
+    }
+    health = { url, minutes };
+  }
   const { remind: remind2 } = raw;
   if (remind2 !== void 0) {
     if (!isFields(remind2) || remind2.pulls === void 0 && remind2.days === void 0) {
@@ -34432,7 +34447,7 @@ function parseConfig(text) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { notes, branches, checklist, comment, ci, remind: remind2 };
+  const common = { notes, branches, checklist, comment, ci, health, remind: remind2 };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
@@ -34441,6 +34456,20 @@ var MAX_LENGTH = 1900;
 var RESULTS = { success: "\u2705 \uBC30\uD3EC \uC131\uACF5", cancelled: "\u26AA \uBC30\uD3EC \uCDE8\uC18C" };
 var deployMessage = (repo, version, run2) => `${RESULTS[run2.conclusion] ?? "\u274C \uBC30\uD3EC \uC2E4\uD328"} **${repo}** \`${version}\` (${run2.name})
 ${run2.html_url}`;
+function unhealthyMessage(repo, version, runUrl2, { newer, pullUrl }) {
+  const title = `\u{1F6A8} **${repo}** \`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778 \uC2E4\uD328`;
+  if (newer) {
+    return `${title}
+\uB354 \uB192\uC740 \uBC84\uC804 \`${newer}\`\uC774(\uAC00) \uC788\uC5B4 \uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC5B4\uB290 \uBC84\uC804\uC758 \uBB38\uC81C\uC778\uC9C0 \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694.
+${runUrl2}`;
+  }
+  if (pullUrl) return `${title}
+\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uD655\uC778\uD558\uC138\uC694.
+${pullUrl}`;
+  return `${title}
+\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC9C1\uC811 \uB418\uB3CC\uB824\uC57C \uD569\uB2C8\uB2E4.
+${runUrl2}`;
+}
 async function notify(webhook, content2) {
   if (!webhook) return;
   try {
@@ -34486,6 +34515,38 @@ function parseLog(log) {
     const [sha = "", parents = "", subject = "", ...body] = entry.split("\n");
     return { sha, subject, body: body.join("\n").trim(), isMerge: parents.includes(" ") };
   });
+}
+
+// src/health.ts
+var import_promises = require("node:timers/promises");
+var INTERVAL_SECONDS = 15;
+var TIMEOUT_SECONDS = 10;
+var MAX_FAILURES = 4;
+function judge(minutes, round, failures) {
+  if (round * INTERVAL_SECONDS < minutes * 60) return void 0;
+  if (failures === 0) return true;
+  return failures >= MAX_FAILURES ? false : void 0;
+}
+async function probe(url) {
+  try {
+    const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_SECONDS * 1e3) });
+    await response.body?.cancel();
+    if (!response.ok) info(`\uC0C1\uD0DC \uD655\uC778 \uC2E4\uD328: HTTP ${response.status}`);
+    return response.ok;
+  } catch (error2) {
+    const { message, cause } = error2;
+    info(`\uC0C1\uD0DC \uD655\uC778 \uC2E4\uD328: ${message}${cause ? ` (${cause})` : ""}`);
+    return false;
+  }
+}
+async function isHealthy({ url, minutes }) {
+  let failures = 0;
+  for (let round = 1; ; round++) {
+    const [ok] = await Promise.all([probe(url), (0, import_promises.setTimeout)(INTERVAL_SECONDS * 1e3)]);
+    failures = ok ? 0 : failures + 1;
+    const healthy = judge(minutes, round, failures);
+    if (healthy !== void 0) return healthy;
+  }
 }
 
 // src/release.ts
@@ -34888,6 +34949,82 @@ async function findReminder(target, limits) {
   return reminderMessage(repo, waiting, url);
 }
 
+// src/revert.ts
+function revertBody({ repo, pullNumber, version, branches, warnings }) {
+  const { from, to } = branches;
+  return [
+    // GitHub 의 Revert 버튼이 쓰는 문구와 같다. 이미 연 PR을 찾을 때도 쓴다.
+    `Reverts ${repo}#${pullNumber}`,
+    `\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778\uC5D0 \uC2E4\uD328\uD574 \uC774 \uB9B4\uB9AC\uC2A4\uB97C \uB418\uB3CC\uB9AC\uB294 PR\uC785\uB2C8\uB2E4. \uC790\uB3D9\uC73C\uB85C \uBA38\uC9C0\uD558\uAC70\uB098 \uBC30\uD3EC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+    [...warnings.map((note) => `- \u26A0\uFE0F ${note}`), "- DB\uB294 \uB418\uB3CC\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774\uC804 \uCF54\uB4DC\uAC00 \uC9C0\uAE08 DB\uC640 \uB9DE\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694."].join("\n"),
+    [
+      "**\uBA38\uC9C0\uD55C \uB4A4**",
+      `- \uC774 PR\uC744 \uBA38\uC9C0\uD574\uB3C4 \uC0C8 \uBC84\uC804\uC740 \uC0DD\uAE30\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uBC84\uC804\uC774 \uD544\uC694\uD558\uBA74 Actions\uC5D0\uC11C \`${to}\`\uC744(\uB97C) \uACE8\uB77C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694.`,
+      `- \`${from}\`\uC744(\uB97C) \uB2E4\uC2DC \uBA38\uC9C0\uD574\uB3C4 \uB418\uB3CC\uB9B0 \uBCC0\uACBD\uC740 \uB3CC\uC544\uC624\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uACE0\uCE5C \uB4A4 \`${to}\`\uC744(\uB97C) \`${from}\`\uC5D0 \uBA38\uC9C0\uD558\uACE0, \`${from}\`\uC5D0\uC11C \uC774 \uB418\uB3CC\uB9AC\uAE30\uB97C \uB2E4\uC2DC \uB418\uB3CC\uB9AC\uC138\uC694.`
+    ].join("\n")
+  ].join("\n\n");
+}
+var isRevertOf = (repo, pullNumber, pull) => pull.headRepo === repo && (pull.head.startsWith(`revert-${pullNumber}-`) || (pull.body ?? "").split(/\r?\n/).some((line) => line.trim() === `Reverts ${repo}#${pullNumber}`));
+function newerVersion(scheme, tags, version) {
+  const latest = latestTag(scheme, tags);
+  if (!latest) throw new Error("GitHub\uC5D0\uC11C \uCD5C\uC2E0 \uB9B4\uB9AC\uC2A4\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+  return scheme.compare(latest, version) > 0 ? latest : void 0;
+}
+async function findNewer({ octokit, config }, version) {
+  const tags = await octokit.paginate(octokit.rest.repos.listTags, { ...context2.repo, per_page: 100 });
+  return newerVersion(schemeOf(config), tags.map(({ name }) => name), version);
+}
+async function openRevert({ octokit, config, branches }, version, sha) {
+  const { data: pulls } = await octokit.rest.repos.listPullRequestsAssociatedWithCommit({
+    ...context2.repo,
+    commit_sha: sha
+  });
+  const release2 = pulls.find(
+    ({ head, base, merge_commit_sha }) => head.ref === branches.from && base.ref === branches.to && merge_commit_sha === sha
+  );
+  if (!release2?.merged_at) throw new Error("\uBC84\uD2BC\uC73C\uB85C \uD55C \uB9B4\uB9AC\uC2A4\uB77C \uB418\uB3CC\uB9B4 \uB9B4\uB9AC\uC2A4 PR\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  const repo = `${context2.repo.owner}/${context2.repo.repo}`;
+  const pages = octokit.paginate.iterator(octokit.rest.pulls.list, {
+    ...context2.repo,
+    state: "all",
+    base: branches.to,
+    sort: "created",
+    direction: "desc",
+    per_page: 100
+  });
+  search: for await (const { data } of pages) {
+    for (const { body, head, html_url, created_at } of data) {
+      if (created_at < release2.merged_at) break search;
+      if (isRevertOf(repo, release2.number, { body, head: head.ref, headRepo: head.repo?.full_name })) {
+        info(`\uC774\uBBF8 \uB418\uB3CC\uB9AC\uAE30 PR\uC774 \uC788\uC5B4 \uC0C8\uB85C \uC5F4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${html_url}`);
+        return html_url;
+      }
+    }
+  }
+  const previous = latestTag(schemeOf(config), listTags(), version);
+  const { revertPullRequest } = await octokit.graphql(
+    `mutation ($input: RevertPullRequestInput!) {
+      revertPullRequest(input: $input) { revertPullRequest { url } }
+    }`,
+    {
+      input: {
+        pullRequestId: release2.node_id,
+        title: `[global] ${version} \uB418\uB3CC\uB9AC\uAE30`,
+        body: revertBody({
+          repo,
+          pullNumber: release2.number,
+          version,
+          branches,
+          warnings: findWarnings(config.checklist, filesBetween(previous ?? `${sha}^1`, sha))
+        })
+      }
+    }
+  );
+  const { url } = revertPullRequest.revertPullRequest;
+  info(`\uB418\uB3CC\uB9AC\uAE30 PR: ${url}`);
+  return url;
+}
+
 // src/main.ts
 var CONFIG_PATH = ".github/school-of-release.yml";
 function readConfig() {
@@ -34919,15 +35056,14 @@ function webhookUrl() {
   if (webhook) setSecret(webhook);
   return webhook;
 }
+var runUrl = () => `${context2.serverUrl}/${context2.repo.owner}/${context2.repo.repo}/actions/runs/${context2.runId}`;
 async function notifyFailure(name, action) {
-  const { owner, repo } = context2.repo;
   try {
     await action();
   } catch (error2) {
-    const runUrl = `${context2.serverUrl}/${owner}/${repo}/actions/runs/${context2.runId}`;
-    await notify(webhookUrl(), `\u274C **${repo}** ${name} \uC2E4\uD328
+    await notify(webhookUrl(), `\u274C **${context2.repo.repo}** ${name} \uC2E4\uD328
 ${error2.message}
-${runUrl}`);
+${runUrl()}`);
     throw error2;
   }
 }
@@ -34984,9 +35120,29 @@ async function onButton() {
 }
 async function onDeploy(run2) {
   if (run2.conclusion === "skipped") return info("\uAC74\uB108\uB6F4 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-  const version = latestTag(schemeOf(readConfig()), tagsAt(run2.head_sha));
+  const config = readConfig();
+  const version = latestTag(schemeOf(config), tagsAt(run2.head_sha));
   if (!version) return info("\uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B\uC758 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   await notify(webhookUrl(), deployMessage(context2.repo.repo, version, run2));
+  if (config.health && run2.conclusion === "success") await checkHealth(config, config.health, version, run2.head_sha);
+}
+async function checkHealth(config, health, version, sha) {
+  if (await isHealthy(health)) return info(`\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC\uAC00 \uC815\uC0C1\uC785\uB2C8\uB2E4.`);
+  warning(`\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.`);
+  const result = {};
+  try {
+    const target = targetOf(config, releaseBranch(config));
+    const newer = await findNewer(target, version);
+    if (newer) {
+      result.newer = newer;
+      info(`\uB354 \uB192\uC740 \uBC84\uC804 \`${newer}\`\uC774(\uAC00) \uC788\uC5B4 \uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
+    } else {
+      result.pullUrl = await openRevert(target, version, sha);
+    }
+  } catch (error2) {
+    warning(`\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+  }
+  await notify(webhookUrl(), unhealthyMessage(context2.repo.repo, version, runUrl(), result));
 }
 async function onCi(config, headSha) {
   const target = targetOf(config, releaseBranch(config));

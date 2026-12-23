@@ -13,6 +13,8 @@ interface CommonConfig {
   comment: boolean;
   /** 끝나면 릴리스 PR에 결과를 반영할 테스트 workflow 의 이름. */
   ci: string[];
+  /** 배포가 성공한 뒤 확인할 주소와 시간. 없으면 확인하지 않는다. */
+  health?: { url: string; minutes: number };
   /** 있으면 일정으로 실행할 때 릴리스 PR을 열지 않고, 기준을 넘었는지 보고 알린다. */
   remind?: { pulls?: number; days?: number };
 }
@@ -22,6 +24,8 @@ export type Config = CommonConfig &
 
 const NOTES: readonly string[] = ['scope', 'type', 'list', 'summary'];
 const LEVELS: readonly string[] = ['major', 'minor', 'patch'];
+/** 확인하는 동안 Actions 시간을 쓰고, 공용 workflow 는 10분이 지나면 멈춘다. */
+const MAX_HEALTH_MINUTES = 5;
 
 type Fields = Record<string, unknown>;
 
@@ -48,7 +52,7 @@ export function parseConfig(text: string): Config {
     }
   };
 
-  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist', 'comment', 'ci', 'remind']);
+  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist', 'comment', 'ci', 'health', 'remind']);
   if (raw.version !== 1) problems.push('`version`: 1이어야 합니다.');
   if (raw.scheme !== 'calver' && raw.scheme !== 'semver') {
     problems.push('`scheme`: calver 또는 semver여야 합니다.');
@@ -124,6 +128,21 @@ export function parseConfig(text: string): Config {
   const ci = raw.ci ?? [];
   if (!Array.isArray(ci) || !ci.every(isText)) problems.push('`ci`: workflow 이름의 목록이어야 합니다.');
 
+  let health: Config['health'];
+  if (raw.health !== undefined && !isFields(raw.health)) {
+    problems.push('`health`: `url`을 적어야 합니다.');
+  } else if (raw.health) {
+    const { url, minutes = 3 } = raw.health;
+    checkKeys(raw.health, ['url', 'minutes'], 'health.');
+    if (!isText(url) || !/^https?:\/\//i.test(url) || !URL.canParse(url)) {
+      problems.push('`health.url`: http 또는 https 주소여야 합니다.');
+    }
+    if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > MAX_HEALTH_MINUTES) {
+      problems.push(`\`health.minutes\`: 1부터 ${MAX_HEALTH_MINUTES}까지의 정수여야 합니다.`);
+    }
+    health = { url, minutes } as Config['health'];
+  }
+
   const { remind } = raw;
   if (remind !== undefined) {
     if (!isFields(remind) || (remind.pulls === undefined && remind.days === undefined)) {
@@ -144,7 +163,7 @@ export function parseConfig(text: string): Config {
     throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
   }
 
-  const common = { notes, branches, checklist, comment, ci, remind } as CommonConfig;
+  const common = { notes, branches, checklist, comment, ci, health, remind } as CommonConfig;
   return raw.scheme === 'calver'
     ? { ...common, scheme: 'calver', format: format as string }
     : { ...common, scheme: 'semver', bump };
