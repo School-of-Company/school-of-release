@@ -3,17 +3,15 @@ import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
 import { isReleaseDeploy, workflowRunKind } from './checks.ts';
 import { commentOnPulls } from './comment.ts';
-import { type Config, parseConfig } from './config.ts';
+import { CONFIG_PATH, type Config, parseConfig } from './config.ts';
 import { deployMessage, notify, targetName, unhealthyMessage } from './discord.ts';
-import { commitAt, fileAt, isShallow, mergeCommit, tagsAt } from './git.ts';
+import { commitAt, isShallow, tagsAt } from './git.ts';
 import { isHealthy } from './health.ts';
-import { openedPull, openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
+import { openedPull, openPull, publish, refresh, type Released, schemeOf, type Target } from './release.ts';
 import { findReminder, scheduledTasks } from './remind.ts';
 import { findNewer, openRevert } from './revert.ts';
 import { latestTag } from './scheme.ts';
 import { TEXTS, type Texts } from './texts.ts';
-
-const CONFIG_PATH = '.github/school-of-release.yml';
 
 function readConfig() {
   try {
@@ -113,7 +111,7 @@ async function onPullRequest(pull: NonNullable<typeof context.payload.pull_reque
   if (pull.head.ref !== config.branches.from || pull.base.ref !== to) {
     return core.info('릴리스 PR이 아니라 건너뜁니다.');
   }
-  if (context.payload.action !== 'closed') return preview(targetOf(config, to), pull.number);
+  if (context.payload.action !== 'closed') return refresh(targetOf(config, to), pull.number);
   if (!pull.merged) return core.info('머지하지 않고 닫아 건너뜁니다.');
   await release(targetOf(config, to), pull.merge_commit_sha as string, { pullNumber: pull.number });
 }
@@ -188,10 +186,16 @@ async function onCi(config: Config, headSha: string) {
   const target = targetOf(config, releaseBranch(config));
   const pull = await openedPull(target);
   if (pull?.head.sha !== headSha) return core.info('열린 릴리스 PR의 최신 커밋이 아니라 건너뜁니다.');
-  // 이 이벤트는 기본 브랜치를 받으므로, PR 이벤트가 받는 머지 커밋과 설정을 똑같이 만든다.
-  const merge = mergeCommit(`origin/${target.branches.to}`, headSha);
-  if (!merge) return core.info('릴리스 PR에 충돌이 있어 건너뜁니다.');
-  await preview({ ...target, config: parseConfig(fileAt(merge, CONFIG_PATH)) }, pull.number, merge);
+  await refresh(target, pull.number);
+}
+
+/** `to` 브랜치가 바뀌면 열린 릴리스 PR을 다시 확인한다. 릴리스 PR을 머지해도 실행된다. */
+async function onPush() {
+  const config = readConfig();
+  const target = targetOf(config, releaseBranch(config));
+  const pull = await openedPull(target);
+  if (!pull) return core.info('열린 릴리스 PR이 없어 건너뜁니다.');
+  await refresh(target, pull.number);
 }
 
 type WorkflowRun = DeployRun & Parameters<typeof workflowRunKind>[0];
@@ -209,6 +213,7 @@ async function run() {
   if (context.eventName === 'workflow_dispatch') return onButton();
   if (context.eventName === 'workflow_run') return onWorkflowRun(context.payload.workflow_run);
   if (context.eventName === 'schedule') return onSchedule();
+  if (context.eventName === 'push') return onPush();
   throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
 }
 
