@@ -28,6 +28,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, edited, closed]
+  push:
+    branches: [main] # 긴급 수정이 들어오면 열린 릴리스 PR을 다시 확인
   workflow_dispatch:
     inputs:
       version:
@@ -55,7 +57,7 @@ jobs:
 
 - 복사할 때 **브랜치 이름, `cron` 시각, `workflow_run.workflows`의 이름**을 레포에 맞춥니다. GitHub가 workflow에서만 읽는 값이라 설정 파일로 옮길 수 없습니다. 시크릿도 설정 파일에 적지 않습니다.
 - 꺼진 기능의 이벤트가 오면 로그만 남기고 성공으로 끝납니다.
-- 일정과 `workflow_run`은 두 파일이 모두 기본 브랜치에 있어야 동작합니다.
+- 일정과 `workflow_run`은 두 파일이 모두 기본 브랜치에, `push`는 `main`에 있어야 동작합니다.
 - `permissions`는 셋 다 적어야 합니다. 하나라도 빠지면 GitHub가 실행을 거부합니다. 거부된 실행은 PR의 체크에 나오지 않을 수 있으니 Actions 화면에서 확인합니다. 예전에 복사한 workflow에 빠진 권한이 있으면 위의 파일로 바꿉니다.
 - 시크릿은 둘 다 없어도 됩니다. Discord 웹훅이 없으면 알리지 않고, App 키가 없으면 기본 토큰을 씁니다.
 
@@ -186,6 +188,9 @@ health:                   # 배포 후 상태 확인. 비정상이면 되돌리�
 
 `deploy`에 적은 workflow가 끝나면 결과를 Discord로 알립니다. 배포 workflow는 고치지 않습니다. 릴리스한 커밋의 배포만 알립니다.
 
+- **push나 태그로 시작한 배포**: 배포가 끝났을 때 그 커밋에 버전이 있으면 알립니다. `main` push로 배포한 뒤에 버튼으로 릴리스하면 배포할 때 버전이 없었으므로 배포 알림과 상태 확인이 없습니다.
+- **CI가 끝난 뒤 `workflow_run`으로 시작한 배포**: `main`의 최신 커밋에 버전이 있고, 그 커밋의 workflow가 끝나자마자 시작한 배포만 알립니다. 배포 중에 `main`이 바뀌었거나 다른 브랜치의 CI와 겹쳐 확실하지 않으면 이유를 로그에 남기고 알리지 않습니다.
+
 `workflow_run.workflows`에 있어도 `ci`나 `deploy`에 적지 않은 workflow는 로그만 남기고 건너뜁니다.
 
 ### 배포 후 상태 확인과 되돌리기
@@ -241,7 +246,7 @@ health:                   # 배포 후 상태 확인. 비정상이면 되돌리�
 
 ### 빠진 긴급 수정 경고
 
-`main`에 바로 넣고 `develop`으로 옮기지 않은 커밋이 있으면 릴리스 PR 맨 위에 보여줍니다. `main`을 `develop`에 머지하거나 cherry-pick으로 옮기면 사라집니다.
+`main`에 바로 넣고 `develop`으로 옮기지 않은 커밋이 있으면 릴리스 PR 맨 위에 보여줍니다. 릴리스 PR이 열린 뒤에 넣어도 자동으로 나타납니다. `main`을 `develop`에 머지하거나 cherry-pick으로 옮기면 사라집니다.
 
 ## 알아둘 점
 

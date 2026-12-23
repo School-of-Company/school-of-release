@@ -1,6 +1,8 @@
 import { parse } from 'yaml';
 import { parseFormat } from './calver.ts';
 
+export const CONFIG_PATH = '.github/school-of-release.yml';
+
 export type Level = 'major' | 'minor' | 'patch';
 export type NotesStyle = 'scope' | 'type' | 'list' | 'summary';
 export type Language = 'ko' | 'en';

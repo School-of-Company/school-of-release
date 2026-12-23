@@ -1,20 +1,18 @@
 import { readFileSync } from 'node:fs';
 import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
-import { workflowRunKind } from './checks.ts';
+import { isReleaseDeploy, workflowRunKind } from './checks.ts';
 import { commentOnPulls } from './comment.ts';
-import { type Config, parseConfig } from './config.ts';
+import { CONFIG_PATH, type Config, parseConfig } from './config.ts';
 import { deployMessage, notify, targetName, unhealthyMessage } from './discord.ts';
-import { fileAt, isShallow, mergeCommit, tagsAt } from './git.ts';
+import { commitAt, isShallow, tagsAt } from './git.ts';
 import { isPullRefused } from './github.ts';
 import { isHealthy } from './health.ts';
-import { openedPull, openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
+import { openedPull, openPull, publish, refresh, type Released, schemeOf, type Target } from './release.ts';
 import { findReminder, scheduledTasks } from './remind.ts';
 import { findNewer, openRevert } from './revert.ts';
 import { latestTag } from './scheme.ts';
 import { TEXTS, type Texts } from './texts.ts';
-
-const CONFIG_PATH = '.github/school-of-release.yml';
 
 function readConfig() {
   try {
@@ -114,7 +112,7 @@ async function onPullRequest(pull: NonNullable<typeof context.payload.pull_reque
   if (pull.head.ref !== config.branches.from || pull.base.ref !== to) {
     return core.info('릴리스 PR이 아니라 건너뜁니다.');
   }
-  if (context.payload.action !== 'closed') return preview(targetOf(config, to), pull.number);
+  if (context.payload.action !== 'closed') return refresh(targetOf(config, to), pull.number);
   if (!pull.merged) return core.info('머지하지 않고 닫아 건너뜁니다.');
   await release(targetOf(config, to), pull.merge_commit_sha as string, { pullNumber: pull.number });
 }
@@ -138,13 +136,28 @@ async function onButton() {
   await release(targetOf(config, to), context.sha, requested ? { requested } : {});
 }
 
+type DeployRun = Parameters<typeof deployMessage>[2] & Parameters<typeof isReleaseDeploy>[0] & { event: string };
+
 /** 다른 workflow 로 하는 배포가 끝나면 그 커밋의 버전과 결과를 알린다. */
-async function onDeploy(config: Config, run: Parameters<typeof deployMessage>[2] & { head_sha: string }) {
+async function onDeploy(config: Config, run: DeployRun) {
   if (run.conclusion === 'skipped') return core.info('건너뛴 배포라 알리지 않습니다.');
-  const version = latestTag(schemeOf(config), tagsAt(run.head_sha));
-  if (!version) return core.info('릴리스하지 않은 커밋의 배포라 알리지 않습니다.');
+  // 다른 workflow 뒤에 시작한 실행의 `head_sha` 는 배포한 커밋이 아니라 기본 브랜치의 최신 커밋이다.
+  const isChained = run.event === 'workflow_run';
+  const to = releaseBranch(config);
+  const sha = isChained ? commitAt(`origin/${to}`) : run.head_sha;
+  const version = latestTag(schemeOf(config), tagsAt(sha));
+  if (!version) {
+    return core.info(
+      isChained
+        ? `\`${to}\`의 최신 커밋에 버전이 없어, 어느 버전의 배포인지 알 수 없습니다. 알리지 않습니다.`
+        : '릴리스하지 않은 커밋의 배포라 알리지 않습니다.',
+    );
+  }
+  if (isChained && !(await isReleaseDeploy(run, { sha, refs: [to, version] }))) {
+    return core.info(`\`${version}\`의 workflow가 끝나고 바로 시작한 배포인지 확실하지 않아 알리지 않습니다.`);
+  }
   await notify(webhookUrl(config), deployMessage(context.repo.repo, version, run, TEXTS[config.language]));
-  if (config.health && run.conclusion === 'success') await checkHealth(config, config.health, version, run.head_sha);
+  if (config.health && run.conclusion === 'success') await checkHealth(config, config.health, version, sha);
 }
 
 /** 배포한 서버가 비정상이면 되돌리기 PR을 열고 알린다. 머지와 배포는 사람이 한다. */
@@ -175,13 +188,19 @@ async function onCi(config: Config, headSha: string) {
   const target = targetOf(config, releaseBranch(config));
   const pull = await openedPull(target);
   if (pull?.head.sha !== headSha) return core.info('열린 릴리스 PR의 최신 커밋이 아니라 건너뜁니다.');
-  // 이 이벤트는 기본 브랜치를 받으므로, PR 이벤트가 받는 머지 커밋과 설정을 똑같이 만든다.
-  const merge = mergeCommit(`origin/${target.branches.to}`, headSha);
-  if (!merge) return core.info('릴리스 PR에 충돌이 있어 건너뜁니다.');
-  await preview({ ...target, config: parseConfig(fileAt(merge, CONFIG_PATH)) }, pull.number, merge);
+  await refresh(target, pull.number);
 }
 
-type WorkflowRun = Parameters<typeof onDeploy>[1] & Parameters<typeof workflowRunKind>[0];
+/** `to` 브랜치가 바뀌면 열린 릴리스 PR을 다시 확인한다. 릴리스 PR을 머지해도 실행된다. */
+async function onPush() {
+  const config = readConfig();
+  const target = targetOf(config, releaseBranch(config));
+  const pull = await openedPull(target);
+  if (!pull) return core.info('열린 릴리스 PR이 없어 건너뜁니다.');
+  await refresh(target, pull.number);
+}
+
+type WorkflowRun = DeployRun & Parameters<typeof workflowRunKind>[0];
 
 async function onWorkflowRun(run: WorkflowRun) {
   const config = readConfig();
@@ -196,6 +215,7 @@ async function run() {
   if (context.eventName === 'workflow_dispatch') return onButton();
   if (context.eventName === 'workflow_run') return onWorkflowRun(context.payload.workflow_run);
   if (context.eventName === 'schedule') return onSchedule();
+  if (context.eventName === 'push') return onPush();
   throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
 }
 
