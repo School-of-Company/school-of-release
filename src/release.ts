@@ -52,6 +52,34 @@ function notesFor(config: Config, changes: Changes, version: string, previous?: 
   });
 }
 
+/** `from` 에서 `to` 로 가는 릴리스 PR을 연다. 제목과 노트는 PR이 열리면서 시작되는 미리보기가 채운다. */
+export async function openPull({ octokit, branches }: Target): Promise<string | undefined> {
+  const { from, to } = branches;
+  if (!from) throw new Error('릴리스 PR을 열려면 설정에 `branches.from`을 적어야 합니다.');
+  const { data: opened } = await octokit.rest.pulls.list({
+    ...context.repo,
+    state: 'open',
+    head: `${context.repo.owner}:${from}`,
+    base: to,
+  });
+  if (opened[0]) {
+    core.info(`이미 열린 릴리스 PR이 있어 건너뜁니다: ${opened[0].html_url}`);
+    return;
+  }
+  if (commitsBetween(`origin/${to}`, `origin/${from}`).length === 0) {
+    core.info('릴리스할 변경이 없어 건너뜁니다.');
+    return;
+  }
+  const { data: pull } = await octokit.rest.pulls.create({
+    ...context.repo,
+    head: from,
+    base: to,
+    title: `${from} → ${to} 릴리스`,
+  });
+  core.info(`릴리스 PR: ${pull.html_url}`);
+  return pull.html_url;
+}
+
 /** 릴리스 PR의 제목과 본문을 다음 버전과 노트로 채운다. */
 export async function preview(target: Target, pullNumber: number): Promise<void> {
   const { octokit, config } = target;
