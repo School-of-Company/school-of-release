@@ -58,6 +58,12 @@ test('경고는 맨 위에 둔다', () => {
   expect(render('summary', { warnings: ['DB 마이그레이션 포함'] })).toMatch(/^- ⚠️ DB 마이그레이션 포함\n\n#83/);
 });
 
+test('위험도는 경고보다 위에 두고 노트가 길어서 줄여도 남긴다', () => {
+  const long = render('list', { risk: '🟡 확인', warnings: ['DB'], pulls: [pull(1, '가'.repeat(60_000))] });
+  expect(long).toMatch(/^🟡 확인\n\n- ⚠️ DB\n\n/);
+  expect(long.length).toBeLessThan(50_100);
+});
+
 test('이번 범위에 머지된 PR만 번호순으로 고르고 릴리스 PR은 뺀다', () => {
   const range = ['m2', 'm1', 'm3', 'm5'].map((sha) => commit(sha, '', true));
   const candidates = [

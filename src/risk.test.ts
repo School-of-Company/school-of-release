@@ -1,0 +1,32 @@
+import { expect, test } from 'vitest';
+import { riskLine } from './risk.ts';
+
+const commit = (subject: string, extra = {}) => ({ sha: 'a', subject, body: '', isMerge: false, ...extra });
+const commits = (count: number, extra = {}) => Array.from({ length: count }, () => commit('fix(a): 가', extra));
+const risk = (overrides = {}) =>
+  riskLine({ commits: commits(1), fileCount: 1, checklist: [], hasMissing: false, ...overrides });
+
+test.each([
+  ['이유가 없으면 초록', {}, '🟢 **안심하고 릴리스하세요**: 주의할 점을 찾지 못했습니다'],
+  ['하나면 노랑', { checklist: ['DB 포함'] }, '🟡 **확인하고 릴리스하세요**: DB 포함'],
+  ['둘이면 빨강', { checklist: ['DB 포함', '설정 변경'] }, '🔴 **주의해서 릴리스하세요**: DB 포함, 설정 변경'],
+  ['호환성이 깨지면 하나여도 빨강', { commits: [commit('feat(a)!: 가')] }, '🔴 **주의해서 릴리스하세요**: 호환성이 깨지는 변경'],
+  ['본문의 BREAKING CHANGE도 읽는다', { commits: [commit('feat: 가', { body: 'BREAKING CHANGE: 나' })] }, '🔴 **주의해서 릴리스하세요**: 호환성이 깨지는 변경'],
+  ['긴급 수정이 빠지면 하나여도 빨강', { hasMissing: true }, '🔴 **주의해서 릴리스하세요**: 빠진 긴급 수정'],
+  ['여러 줄 문구도 한 줄로 적는다', { checklist: ['DB\n포함\n'] }, '🟡 **확인하고 릴리스하세요**: DB 포함'],
+])('%s', (_, overrides, expected) => {
+  expect(risk(overrides)).toBe(expected);
+});
+
+test.each([
+  [49, 99, '🟢'],
+  [50, 1, '🟡'],
+  [1, 100, '🟡'],
+  [50, 100, '🟡'],
+])('커밋 %i개, 파일 %i개면 %s', (count, fileCount, light) => {
+  expect(risk({ commits: commits(count), fileCount }).startsWith(light)).toBe(true);
+});
+
+test('머지 커밋은 크기에 세지 않는다', () => {
+  expect(risk({ commits: [...commits(49), ...commits(10, { isMerge: true })] })).toMatch(/^🟢/);
+});
