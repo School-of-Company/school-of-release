@@ -64,6 +64,6 @@ export async function findReminder(
   }
   const { owner, repo } = context.repo;
   const opened = await openedPull(target);
-  const url = opened ?? `${context.serverUrl}/${owner}/${repo}/compare/${base}...${head}`;
+  const url = opened?.html_url ?? `${context.serverUrl}/${owner}/${repo}/compare/${base}...${head}`;
   return reminderMessage(repo, waiting, url);
 }

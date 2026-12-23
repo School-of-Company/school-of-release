@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
+import { workflowRunKind } from './checks.ts';
 import { commentOnPulls } from './comment.ts';
 import { type Config, parseConfig } from './config.ts';
 import { deployMessage, notify, unhealthyMessage } from './discord.ts';
-import { isShallow, tagsAt } from './git.ts';
+import { fileAt, isShallow, mergeCommit, tagsAt } from './git.ts';
 import { isHealthy } from './health.ts';
-import { openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
+import { openedPull, openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
 import { findReminder } from './remind.ts';
 import { findNewer, openRevert } from './revert.ts';
 import { latestTag } from './scheme.ts';
@@ -153,10 +154,31 @@ async function checkHealth(config: Config, health: NonNullable<Config['health']>
   await notify(webhookUrl(), unhealthyMessage(context.repo.repo, version, runUrl(), result));
 }
 
+/** CI가 끝나면 릴리스 PR의 체크 결과를 고친다. */
+async function onCi(config: Config, headSha: string) {
+  const target = targetOf(config, releaseBranch(config));
+  const pull = await openedPull(target);
+  if (pull?.head.sha !== headSha) return core.info('열린 릴리스 PR의 최신 커밋이 아니라 건너뜁니다.');
+  // 이 이벤트는 기본 브랜치를 받으므로, PR 이벤트가 받는 머지 커밋과 설정을 똑같이 만든다.
+  const merge = mergeCommit(`origin/${target.branches.to}`, headSha);
+  if (!merge) return core.info('릴리스 PR에 충돌이 있어 건너뜁니다.');
+  await preview({ ...target, config: parseConfig(fileAt(merge, CONFIG_PATH)) }, pull.number, merge);
+}
+
+type WorkflowRun = Parameters<typeof onDeploy>[0] & Parameters<typeof workflowRunKind>[0];
+
+async function onWorkflowRun(run: WorkflowRun) {
+  const config = readConfig();
+  const kind = workflowRunKind(run, config.ci, `${context.repo.owner}/${context.repo.repo}`);
+  if (kind === 'ci') return onCi(config, run.head_sha);
+  if (kind === 'deploy') return onDeploy(run);
+  core.info('fork의 CI이거나, 설정의 `ci`에 없는 PR 실행이라 건너뜁니다.');
+}
+
 async function run() {
   if (context.payload.pull_request) return onPullRequest(context.payload.pull_request);
   if (context.eventName === 'workflow_dispatch') return onButton();
-  if (context.eventName === 'workflow_run') return onDeploy(context.payload.workflow_run);
+  if (context.eventName === 'workflow_run') return onWorkflowRun(context.payload.workflow_run);
   if (context.eventName === 'schedule') return onSchedule();
   throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
 }

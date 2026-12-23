@@ -34197,6 +34197,66 @@ function getOctokit(token, options, ...additionalPlugins) {
   return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 
+// src/checks.ts
+var FAILED = ["failure", "timed_out", "startup_failure", "action_required"];
+var PASSED = ["success", "neutral", "skipped"];
+var MAX_NAMES = 10;
+var MAX_NAME_LENGTH = 80;
+var SAME_EVENT_MS = 5e3;
+var isSame = (a, b) => a.name === b.name && a.app?.id === b.app?.id;
+function latestChecks(runs, suites, own) {
+  const createdAt = new Map(suites.map((suite) => [suite.id, Date.parse(suite.created_at)]));
+  const timeOf = (run2) => createdAt.get(run2.check_suite?.id ?? 0) ?? 0;
+  return runs.filter(
+    (run2) => !isSame(run2, own) && !runs.some((other) => isSame(run2, other) && timeOf(other) - timeOf(run2) > SAME_EVENT_MS)
+  );
+}
+function nameList(runs) {
+  const names = [...new Set(runs.map(({ name }) => name))].map((name) => {
+    const letters = [...name.replaceAll("`", "'").replace(/\s+/g, " ")];
+    return `\`${letters.slice(0, MAX_NAME_LENGTH).join("")}${letters.length > MAX_NAME_LENGTH ? "\u2026" : ""}\``;
+  });
+  const rest = names.length - MAX_NAMES;
+  return names.slice(0, MAX_NAMES).join(", ") + (rest > 0 ? ` \uC678 ${rest}\uAC1C` : "");
+}
+function summarizeChecks(runs) {
+  if (runs.every(({ conclusion }) => conclusion === "skipped")) {
+    return { hasFailed: false, reasons: ["\uD14C\uC2A4\uD2B8\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B(\uCCB4\uD06C \uC5C6\uC74C)"] };
+  }
+  const running = runs.filter(({ status }) => status !== "completed");
+  const completed = runs.filter(({ status }) => status === "completed");
+  const failed = completed.filter(({ conclusion }) => FAILED.includes(conclusion ?? ""));
+  const stopped = completed.filter(({ conclusion }) => ![...FAILED, ...PASSED].includes(conclusion ?? ""));
+  const reason = (label, group) => group.length > 0 ? [`${label}(${nameList(group)})`] : [];
+  return {
+    hasFailed: failed.length > 0,
+    reasons: [
+      ...reason("\uC2E4\uD328\uD55C \uCCB4\uD06C", failed),
+      ...reason("\uC544\uC9C1 \uB05D\uB098\uC9C0 \uC54A\uC740 \uCCB4\uD06C", running),
+      ...reason("\uC911\uB2E8\uB41C \uCCB4\uD06C", stopped)
+    ]
+  };
+}
+async function readChecks(sha) {
+  try {
+    const octokit = getOctokit(getInput("check_token", { required: true }));
+    const commit = { ...context2.repo, ref: sha, per_page: 100 };
+    const [runs, suites, { data: own }] = await Promise.all([
+      octokit.paginate(octokit.rest.checks.listForRef, { ...commit, filter: "latest" }),
+      octokit.paginate(octokit.rest.checks.listSuitesForRef, commit),
+      octokit.rest.checks.get({ ...context2.repo, check_run_id: Number(getInput("check_run_id")) })
+    ]);
+    return summarizeChecks(latestChecks(runs, suites, own));
+  } catch (error2) {
+    warning(`\uCCB4\uD06C \uACB0\uACFC\uB97C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+    return { hasFailed: false, reasons: ["\uCCB4\uD06C \uACB0\uACFC\uB97C \uC77D\uC9C0 \uBABB\uD568"] };
+  }
+}
+function workflowRunKind(run2, ci, repo) {
+  if (ci.includes(run2.name)) return run2.head_repository?.full_name === repo ? "ci" : void 0;
+  return run2.event === "pull_request" ? void 0 : "deploy";
+}
+
 // src/comment.ts
 async function commentOnPulls(octokit, { version, url, pulls }) {
   const marker = `<!-- school-of-release:comment ${version} -->`;
@@ -34286,7 +34346,7 @@ function parseConfig(text) {
       }
     }
   };
-  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "health", "remind"]);
+  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "ci", "health", "remind"]);
   if (raw.version !== 1) problems.push("`version`: 1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   if (raw.scheme !== "calver" && raw.scheme !== "semver") {
     problems.push("`scheme`: calver \uB610\uB294 semver\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
@@ -34352,6 +34412,8 @@ function parseConfig(text) {
   }
   const comment = raw.comment ?? false;
   if (typeof comment !== "boolean") problems.push("`comment`: true \uB610\uB294 false\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+  const ci = raw.ci ?? [];
+  if (!Array.isArray(ci) || !ci.every(isText)) problems.push("`ci`: workflow \uC774\uB984\uC758 \uBAA9\uB85D\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   let health;
   if (raw.health !== void 0 && !isFields(raw.health)) {
     problems.push("`health`: `url`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
@@ -34385,7 +34447,7 @@ function parseConfig(text) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { notes, branches, checklist, comment, health, remind: remind2 };
+  const common = { notes, branches, checklist, comment, ci, health, remind: remind2 };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
@@ -34434,6 +34496,18 @@ var commitsBetween = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%
 var commitsMissingFrom = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", "--no-merges", "--cherry-pick", "--right-only", `${from}...${to}`));
 var oldestDate = (from, to, ...options) => new Date(Math.min(...lines(git("log", "--format=%ct", ...options, `${from}..${to}`)).map(Number)) * 1e3);
 var isMergeCommit = (sha) => git("log", "-1", "--format=%P", sha).trim().includes(" ");
+function mergeCommit(base, head) {
+  let tree;
+  try {
+    tree = git("merge-tree", "--write-tree", base, head).trim();
+  } catch (error2) {
+    if (error2.status === 1) return;
+    throw error2;
+  }
+  const author = ["-c", "user.name=school-of-release", "-c", "user.email=school-of-release@localhost"];
+  return git(...author, "commit-tree", tree, "-p", base, "-p", head, "-m", "merge").trim();
+}
+var fileAt = (sha, path) => git("show", `${sha}:${path}`);
 var isShallow = () => git("rev-parse", "--is-shallow-repository").trim() === "true";
 var filesBetween = (from, to) => git("diff", "-z", "--name-only", "--no-renames", `${from}...${to}`).split("\0").filter(Boolean);
 function migrationChanges(from, to) {
@@ -34496,6 +34570,9 @@ async function isHealthy({ url, minutes }) {
     if (healthy !== void 0) return healthy;
   }
 }
+
+// src/release.ts
+var import_node_util = require("node:util");
 
 // src/checklist.ts
 var import_node_path = require("node:path");
@@ -34866,13 +34943,14 @@ function riskLine(input) {
   const reasons = [
     ...isBreaking ? [BREAKING] : [],
     ...input.hasMissing ? ["\uBE60\uC9C4 \uAE34\uAE09 \uC218\uC815"] : [],
+    ...input.checks.reasons,
     ...input.hasChangedMigration ? ["\uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uBCC0\uACBD"] : [],
     ...input.hasRiskyMigration ? ["\uC774\uC804 \uBC84\uC804\uACFC \uB9DE\uC9C0 \uC54A\uB294 \uB9C8\uC774\uADF8\uB808\uC774\uC158"] : [],
     ...input.checklist.map((note) => note.trim().replace(/\s+/g, " ")),
     ...isLarge ? [`\uD070 \uBCC0\uACBD(\uCEE4\uBC0B ${count}\uAC1C, \uD30C\uC77C ${input.fileCount}\uAC1C)`] : []
   ];
   if (reasons.length === 0) return "\u{1F7E2} **\uD2B9\uC774 \uC0AC\uD56D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4**: \uC810\uAC80\uD55C \uD56D\uBAA9\uC5D0 \uD574\uB2F9\uD558\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4";
-  const isHigh = isBreaking || input.hasMissing || input.hasChangedMigration || reasons.length > 1;
+  const isHigh = isBreaking || input.hasMissing || input.checks.hasFailed || input.hasChangedMigration || reasons.length > 1;
   return `${isHigh ? "\u{1F534} **\uC8FC\uC758\uD574\uC11C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**" : "\u{1F7E1} **\uD655\uC778\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**"}: ${reasons.join(", ")}`;
 }
 
@@ -34950,7 +35028,7 @@ async function openedPull({ octokit, branches: { from, to } }) {
     head: `${context2.repo.owner}:${from}`,
     base: to
   });
-  return data[0]?.html_url;
+  return data[0];
 }
 async function openPull(target) {
   const { octokit, branches } = target;
@@ -34958,7 +35036,7 @@ async function openPull(target) {
   if (!from) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \uC124\uC815\uC5D0 `branches.from`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   const opened = await openedPull(target);
   if (opened) {
-    info(`\uC774\uBBF8 \uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC774 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4: ${opened}`);
+    info(`\uC774\uBBF8 \uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC774 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4: ${opened.html_url}`);
     return;
   }
   if (commitsBetween(`origin/${to}`, `origin/${from}`).length === 0) {
@@ -34974,7 +35052,7 @@ async function openPull(target) {
   info(`\uB9B4\uB9AC\uC2A4 PR: ${pull.html_url}`);
   return pull.html_url;
 }
-async function preview(target, pullNumber) {
+async function preview(target, pullNumber, merge2 = "HEAD") {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
   const pull_number = pullNumber;
@@ -34985,16 +35063,18 @@ async function preview(target, pullNumber) {
   const requested = versionFromTitle(scheme, pull.title, botVersion);
   const tags = listTags();
   const previous = latestTag(scheme, tags);
-  const base = previous ?? "HEAD^1";
-  const changes = await changesBetween(target, base, "HEAD");
-  const missing = missingWarning(commitsMissingFrom("HEAD^2", "HEAD^1"), { from: pull.head.ref, to: branches.to });
-  const migrations = checkMigrations(migrationChanges(base, "HEAD"));
+  const base = previous ?? `${merge2}^1`;
+  const changes = await changesBetween(target, base, merge2);
+  const missing = missingWarning(commitsMissingFrom(`${merge2}^2`, `${merge2}^1`), { from: pull.head.ref, to: branches.to });
+  const migrations = checkMigrations(migrationChanges(base, merge2));
   const migrationNotes = migrationWarnings(migrations);
+  const checks = await readChecks(pull.head.sha);
   changes.risk = riskLine({
     commits: changes.commits,
     fileCount: changes.files.length,
     checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
     hasMissing: missing.length > 0,
+    checks,
     hasChangedMigration: migrations.changed.length > 0,
     hasRiskyMigration: migrations.risky.length > 0
   });
@@ -35010,6 +35090,7 @@ async function preview(target, pullNumber) {
   const body = writeNotes(oldBody, marker, notesFor(config, changes, version, previous));
   if (pull.title !== version || oldBody !== body) {
     await octokit.rest.pulls.update({ ...context2.repo, pull_number, title: version, body });
+    if (!(0, import_node_util.isDeepStrictEqual)(await readChecks(pull.head.sha), checks)) return preview(target, pullNumber, merge2);
   }
   info(`\uB2E4\uC74C \uBC84\uC804: ${version}${requested ? " (\uC9C1\uC811 \uC9C0\uC815)" : ""}, \uC774\uC804 \uBC84\uC804: ${previous ?? "\uC5C6\uC74C"}`);
 }
@@ -35098,7 +35179,7 @@ async function findReminder(target, limits) {
   }
   const { owner, repo } = context2.repo;
   const opened = await openedPull(target);
-  const url = opened ?? `${context2.serverUrl}/${owner}/${repo}/compare/${base}...${head}`;
+  const url = opened?.html_url ?? `${context2.serverUrl}/${owner}/${repo}/compare/${base}...${head}`;
   return reminderMessage(repo, waiting, url);
 }
 
@@ -35297,10 +35378,25 @@ async function checkHealth(config, health, version, sha) {
   }
   await notify(webhookUrl(), unhealthyMessage(context2.repo.repo, version, runUrl(), result));
 }
+async function onCi(config, headSha) {
+  const target = targetOf(config, releaseBranch(config));
+  const pull = await openedPull(target);
+  if (pull?.head.sha !== headSha) return info("\uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC758 \uCD5C\uC2E0 \uCEE4\uBC0B\uC774 \uC544\uB2C8\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
+  const merge2 = mergeCommit(`origin/${target.branches.to}`, headSha);
+  if (!merge2) return info("\uB9B4\uB9AC\uC2A4 PR\uC5D0 \uCDA9\uB3CC\uC774 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4.");
+  await preview({ ...target, config: parseConfig(fileAt(merge2, CONFIG_PATH)) }, pull.number, merge2);
+}
+async function onWorkflowRun(run2) {
+  const config = readConfig();
+  const kind = workflowRunKind(run2, config.ci, `${context2.repo.owner}/${context2.repo.repo}`);
+  if (kind === "ci") return onCi(config, run2.head_sha);
+  if (kind === "deploy") return onDeploy(run2);
+  info("fork\uC758 CI\uC774\uAC70\uB098, \uC124\uC815\uC758 `ci`\uC5D0 \uC5C6\uB294 PR \uC2E4\uD589\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
+}
 async function run() {
   if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);
   if (context2.eventName === "workflow_dispatch") return onButton();
-  if (context2.eventName === "workflow_run") return onDeploy(context2.payload.workflow_run);
+  if (context2.eventName === "workflow_run") return onWorkflowRun(context2.payload.workflow_run);
   if (context2.eventName === "schedule") return onSchedule();
   throw new Error(`\`${context2.eventName}\` \uC774\uBCA4\uD2B8\uB294 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
 }

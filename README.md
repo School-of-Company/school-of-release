@@ -36,6 +36,7 @@ on:
 jobs:
   release:
     permissions:
+      checks: read
       contents: write
       pull-requests: write
     uses: School-of-Company/school-of-release/.github/workflows/release.yml@main
@@ -45,6 +46,8 @@ jobs:
       discord_webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
       app_private_key: ${{ secrets.SCHOOL_OF_RELEASE_PRIVATE_KEY }}
 ```
+
+`permissions`는 셋 다 적어야 합니다. 하나라도 빠지면 GitHub가 실행을 거부합니다.
 
 시크릿은 둘 다 없어도 됩니다. Discord 웹훅이 없으면 알리지 않고, App 키가 없으면 기본 토큰을 씁니다.
 
@@ -98,6 +101,7 @@ PR 제목을 `v2.0.0`처럼 원하는 버전으로 바꾸거나, 버튼을 누�
 | `branches.to` | 기본 브랜치 | 릴리스하는 브랜치 |
 | `checklist` | 없음 | 바뀐 파일의 경로에 따라 노트 맨 위에 보여줄 경고 |
 | `comment` | `false` | `true`면 릴리스에 포함된 PR에 버전을 댓글로 작성 |
+| `ci` | 없음 | 끝나면 릴리스 PR에 [체크 결과를 반영할](#체크-결과-반영) 테스트 workflow의 `name` 목록 |
 | `health.url` | 없음 | 배포가 성공한 뒤 확인할 `http` 또는 `https` 주소. 없으면 확인하지 않음 |
 | `health.minutes` | `3` | 확인할 시간(분). `1`부터 `5`까지 |
 | `remind` | 없음 | 릴리스 밀림 알림의 기준. `pulls`(PR 수)와 `days`(날수) 중 하나 이상 |
@@ -166,8 +170,32 @@ health:
 | 표시 | 조건 |
 |---|---|
 | 🟢 | 아래 이유가 없음 |
-| 🟡 | `checklist` 경고, 이전 버전과 맞지 않는 새 마이그레이션, 큰 변경(머지 커밋을 뺀 커밋 50개 이상이거나 파일 100개 이상) 중 하나 |
-| 🔴 | 이유가 둘 이상, 또는 호환성이 깨지는 변경, 빠진 긴급 수정, 배포한 마이그레이션 변경 중 하나가 있음 |
+| 🟡 | `checklist` 경고, 이전 버전과 맞지 않는 새 마이그레이션, 큰 변경(머지 커밋을 뺀 커밋 50개 이상이거나 파일 100개 이상), 체크 없음, 끝나지 않은 체크, 중단된 체크, 읽지 못한 체크 결과 중 하나 |
+| 🔴 | 이유가 둘 이상, 또는 호환성이 깨지는 변경, 빠진 긴급 수정, 배포한 마이그레이션 변경, 실패한 체크 중 하나가 있음 |
+
+### 체크 결과 반영
+
+위험도 신호등은 릴리스 PR의 최신 커밋에 있는 체크 결과도 봅니다. 봇 자신의 체크는 세지 않습니다. 테스트가 봇보다 늦게 끝나도 결과를 반영하려면 두 곳에 테스트 workflow의 `name`을 적습니다. 두 파일 모두 기본 브랜치에 있어야 동작합니다.
+
+`school-of-release.yml` 설정:
+
+```yaml
+ci: [CI]
+```
+
+workflow의 `on`. 배포 결과도 알리려면 `workflows: [CI, CD]`처럼 함께 적습니다.
+
+```yaml
+workflow_run:
+  workflows: [CI]
+  types: [completed]
+  branches: [develop, main] # 다른 브랜치의 테스트에는 실행하지 않는다. 태그로 배포하면 이 줄을 뺀다
+```
+
+- `ci`에 적지 않은 workflow는 배포로 봅니다. `ci`를 빠뜨리면 `main`에서 끝난 테스트를 배포 결과로 알리고 배포 후 상태도 확인할 수 있습니다.
+- 취소된 체크는 실패가 아니라 중단으로 표시합니다. 건너뛴 체크만 있으면 체크가 없는 것으로 봅니다.
+- Vercel처럼 체크 대신 커밋 상태(commit status)만 남기는 서비스의 결과는 보지 않습니다.
+- 여러 workflow의 job 이름이 같으면 결과를 구분하지 못할 수 있으니 서로 다르게 짓습니다.
 
 ### 위험한 마이그레이션 경고
 

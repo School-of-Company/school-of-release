@@ -11,6 +11,8 @@ interface CommonConfig {
   checklist: { paths: string[]; note: string }[];
   /** 릴리스에 포함된 PR에 버전을 댓글로 남긴다. */
   comment: boolean;
+  /** 끝나면 릴리스 PR에 결과를 반영할 테스트 workflow 의 이름. */
+  ci: string[];
   /** 배포가 성공한 뒤 확인할 주소와 시간. 없으면 확인하지 않는다. */
   health?: { url: string; minutes: number };
   /** 있으면 일정으로 실행할 때 릴리스 PR을 열지 않고, 기준을 넘었는지 보고 알린다. */
@@ -50,7 +52,7 @@ export function parseConfig(text: string): Config {
     }
   };
 
-  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist', 'comment', 'health', 'remind']);
+  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist', 'comment', 'ci', 'health', 'remind']);
   if (raw.version !== 1) problems.push('`version`: 1이어야 합니다.');
   if (raw.scheme !== 'calver' && raw.scheme !== 'semver') {
     problems.push('`scheme`: calver 또는 semver여야 합니다.');
@@ -123,6 +125,9 @@ export function parseConfig(text: string): Config {
   const comment = raw.comment ?? false;
   if (typeof comment !== 'boolean') problems.push('`comment`: true 또는 false여야 합니다.');
 
+  const ci = raw.ci ?? [];
+  if (!Array.isArray(ci) || !ci.every(isText)) problems.push('`ci`: workflow 이름의 목록이어야 합니다.');
+
   let health: Config['health'];
   if (raw.health !== undefined && !isFields(raw.health)) {
     problems.push('`health`: `url`을 적어야 합니다.');
@@ -158,7 +163,7 @@ export function parseConfig(text: string): Config {
     throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
   }
 
-  const common = { notes, branches, checklist, comment, health, remind } as CommonConfig;
+  const common = { notes, branches, checklist, comment, ci, health, remind } as CommonConfig;
   return raw.scheme === 'calver'
     ? { ...common, scheme: 'calver', format: format as string }
     : { ...common, scheme: 'semver', bump };
