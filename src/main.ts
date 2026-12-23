@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
+import { commentOnPulls } from './comment.ts';
 import { type Config, parseConfig } from './config.ts';
 import { deployMessage, notify } from './discord.ts';
 import { isShallow, tagsAt } from './git.ts';
@@ -54,12 +55,13 @@ async function notifyFailure(name: string, action: () => Promise<void>) {
   }
 }
 
-/** 발행하고 결과를 출력과 Discord 로 알린다. */
-const release = (...args: Parameters<typeof publish>) =>
+/** 발행하고 결과를 출력과 Discord, PR 댓글로 알린다. */
+const release = (...[target, sha, source]: Parameters<typeof publish>) =>
   notifyFailure('릴리스', async () => {
-    const released = await publish(...args);
+    const released = await publish(target, sha, source);
     setOutputs(released);
     await notify(webhookUrl(), `🚀 **${context.repo.repo}** \`${released.version}\` 릴리스\n${released.url}`);
+    if (target.config.comment) await commentOnPulls(target.octokit, released);
   });
 
 const openReleasePull = (config: Config) =>
