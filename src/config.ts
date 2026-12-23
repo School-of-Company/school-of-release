@@ -9,6 +9,8 @@ interface CommonConfig {
   /** `from` 이 없으면 수동 릴리스만 쓴다. `to` 가 없으면 레포의 기본 브랜치다. */
   branches: { from?: string; to?: string };
   checklist: { paths: string[]; note: string }[];
+  /** 릴리스에 포함된 PR에 버전을 댓글로 남긴다. */
+  comment: boolean;
 }
 
 export type Config = CommonConfig &
@@ -42,7 +44,7 @@ export function parseConfig(text: string): Config {
     }
   };
 
-  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist']);
+  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist', 'comment']);
   if (raw.version !== 1) problems.push('`version`: 1이어야 합니다.');
   if (raw.scheme !== 'calver' && raw.scheme !== 'semver') {
     problems.push('`scheme`: calver 또는 semver여야 합니다.');
@@ -112,11 +114,14 @@ export function parseConfig(text: string): Config {
     });
   }
 
+  const comment = raw.comment ?? false;
+  if (typeof comment !== 'boolean') problems.push('`comment`: true 또는 false여야 합니다.');
+
   if (problems.length > 0) {
     throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
   }
 
-  const common = { notes, branches, checklist } as CommonConfig;
+  const common = { notes, branches, checklist, comment } as CommonConfig;
   return raw.scheme === 'calver'
     ? { ...common, scheme: 'calver', format: format as string }
     : { ...common, scheme: 'semver', bump };

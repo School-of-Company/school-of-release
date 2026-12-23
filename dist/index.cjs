@@ -34197,6 +34197,24 @@ function getOctokit(token, options, ...additionalPlugins) {
   return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 
+// src/comment.ts
+async function commentOnPulls(octokit, { version, url, pulls }) {
+  const marker = `<!-- school-of-release:comment ${version} -->`;
+  const body = `\uC774 PR\uC740 [${version}](${url}) \uB9B4\uB9AC\uC2A4\uC5D0 \uD3EC\uD568\uB418\uC5C8\uC2B5\uB2C8\uB2E4.
+
+${marker}`;
+  for (const number of pulls) {
+    const issue2 = { ...context2.repo, issue_number: number };
+    try {
+      const comments = await octokit.paginate(octokit.rest.issues.listComments, { ...issue2, per_page: 100 });
+      if (comments.some((comment) => comment.body?.includes(marker))) continue;
+      await octokit.rest.issues.createComment({ ...issue2, body });
+    } catch (error2) {
+      warning(`#${number}\uC5D0 \uBC84\uC804 \uB313\uAE00\uC744 \uB0A8\uAE30\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
+    }
+  }
+}
+
 // src/config.ts
 var import_yaml = __toESM(require_dist(), 1);
 
@@ -34267,7 +34285,7 @@ function parseConfig(text) {
       }
     }
   };
-  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist"]);
+  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment"]);
   if (raw.version !== 1) problems.push("`version`: 1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   if (raw.scheme !== "calver" && raw.scheme !== "semver") {
     problems.push("`scheme`: calver \uB610\uB294 semver\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
@@ -34331,11 +34349,13 @@ function parseConfig(text) {
       if (!isText(item.note)) problems.push(`\`${name}.note\`: \uBCF4\uC5EC\uC904 \uBB38\uAD6C\uB97C \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.`);
     });
   }
+  const comment = raw.comment ?? false;
+  if (typeof comment !== "boolean") problems.push("`comment`: true \uB610\uB294 false\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
   if (problems.length > 0) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { notes, branches, checklist };
+  const common = { notes, branches, checklist, comment };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
@@ -34746,11 +34766,12 @@ ${runUrl}`);
     throw error2;
   }
 }
-var release = (...args) => notifyFailure("\uB9B4\uB9AC\uC2A4", async () => {
-  const released = await publish(...args);
+var release = (...[target, sha, source]) => notifyFailure("\uB9B4\uB9AC\uC2A4", async () => {
+  const released = await publish(target, sha, source);
   setOutputs(released);
   await notify(webhookUrl(), `\u{1F680} **${context2.repo.repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
 ${released.url}`);
+  if (target.config.comment) await commentOnPulls(target.octokit, released);
 });
 var openReleasePull = (config) => notifyFailure("\uB9B4\uB9AC\uC2A4 PR \uC5F4\uAE30", async () => {
   const url = await openPull(targetOf(config, releaseBranch(config)));
