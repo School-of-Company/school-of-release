@@ -16,6 +16,12 @@ interface Waiting {
   days: number;
 }
 
+/** 일정으로 실행할 때 할 일. 앞의 일이 릴리스 PR을 새로 열었으면 뒤의 알림은 필요 없다. */
+export const scheduledTasks = ({ open, discord, remind }: Pick<Config, 'open' | 'discord' | 'remind'>) => [
+  ...(open ? (['open'] as const) : []),
+  ...(discord && remind ? (['remind'] as const) : []),
+];
+
 /** 적지 않은 기준은 보지 않는다. */
 export const isDue = (
   { pulls = Infinity, days = Infinity }: NonNullable<Config['remind']>,

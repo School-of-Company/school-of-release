@@ -73,8 +73,9 @@ test.each([
   ['push로 실행한 CI도 배포가 아니다', { ...run, event: 'push' }, 'ci'],
   ['fork의 CI', { ...run, head_repository: { full_name: 'x/r' } }, undefined],
   ['지워진 fork의 CI', { ...run, head_repository: null }, undefined],
-  ['설정에 적지 않은 PR 실행', { ...run, name: 'Lint' }, undefined],
   ['배포', { ...run, name: 'CD', event: 'push' }, 'deploy'],
+  ['배포 workflow의 PR 실행', { ...run, name: 'CD' }, undefined],
+  ['설정에 적지 않은 workflow', { ...run, name: 'Lint', event: 'push' }, undefined],
 ])('%s', (_, input, kind) => {
-  expect(workflowRunKind(input, ['CI'], 'o/r')).toBe(kind);
+  expect(workflowRunKind(input, { ci: ['CI'], deploy: ['CD'] }, 'o/r')).toBe(kind);
 });

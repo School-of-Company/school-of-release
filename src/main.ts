@@ -8,7 +8,7 @@ import { deployMessage, notify, unhealthyMessage } from './discord.ts';
 import { fileAt, isShallow, mergeCommit, tagsAt } from './git.ts';
 import { isHealthy } from './health.ts';
 import { openedPull, openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
-import { findReminder } from './remind.ts';
+import { findReminder, scheduledTasks } from './remind.ts';
 import { findNewer, openRevert } from './revert.ts';
 import { latestTag } from './scheme.ts';
 
@@ -41,52 +41,59 @@ function targetOf(config: Config, to: string): Target {
   };
 }
 
-function webhookUrl() {
+function webhookUrl(config: Config) {
   const webhook = core.getInput('discord_webhook');
   if (webhook) core.setSecret(webhook);
-  return webhook;
+  return config.discord ? webhook : '';
 }
 
 const runUrl = () => `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
 
 /** 실패하면 Discord 로 알리고 다시 던진다. */
-async function notifyFailure(name: string, action: () => Promise<void>) {
+async function notifyFailure<T>(config: Config, name: string, action: () => Promise<T>): Promise<T> {
   try {
-    await action();
+    return await action();
   } catch (error) {
-    await notify(webhookUrl(), `❌ **${context.repo.repo}** ${name} 실패\n${(error as Error).message}\n${runUrl()}`);
+    await notify(webhookUrl(config), `❌ **${context.repo.repo}** ${name} 실패\n${(error as Error).message}\n${runUrl()}`);
     throw error;
   }
 }
 
 /** 발행하고 결과를 출력과 Discord, PR 댓글로 알린다. */
 const release = (...[target, sha, source]: Parameters<typeof publish>) =>
-  notifyFailure('릴리스', async () => {
+  notifyFailure(target.config, '릴리스', async () => {
     const released = await publish(target, sha, source);
     setOutputs(released);
-    await notify(webhookUrl(), `🚀 **${context.repo.repo}** \`${released.version}\` 릴리스\n${released.url}`);
+    await notify(webhookUrl(target.config), `🚀 **${context.repo.repo}** \`${released.version}\` 릴리스\n${released.url}`);
     if (target.config.comment) await commentOnPulls(target.octokit, released);
   });
 
+/** 릴리스 PR을 새로 열었으면 주소를 돌려준다. */
 const openReleasePull = (config: Config) =>
-  notifyFailure('릴리스 PR 열기', async () => {
+  notifyFailure(config, '릴리스 PR 열기', async () => {
     const url = await openPull(targetOf(config, releaseBranch(config)));
-    if (url) await notify(webhookUrl(), `📦 **${context.repo.repo}** 릴리스 PR이 열렸습니다\n${url}`);
+    if (url) await notify(webhookUrl(config), `📦 **${context.repo.repo}** 릴리스 PR이 열렸습니다\n${url}`);
+    return url;
   });
 
 /** 릴리스가 밀렸으면 Discord 로 알린다. */
 const remind = (config: Config, limits: NonNullable<Config['remind']>) =>
-  notifyFailure('릴리스 밀림 확인', async () => {
+  notifyFailure(config, '릴리스 밀림 확인', async () => {
     const message = await findReminder(targetOf(config, releaseBranch(config)), limits);
     if (!message) return;
-    const webhook = webhookUrl();
+    const webhook = webhookUrl(config);
     if (!webhook) return core.warning('릴리스가 밀렸지만 Discord 웹훅이 없어 알리지 못했습니다.');
     await notify(webhook, message);
   });
 
-function onSchedule() {
+async function onSchedule() {
   const config = readConfig();
-  return config.remind ? remind(config, config.remind) : openReleasePull(config);
+  const tasks = scheduledTasks(config);
+  if (tasks.length === 0) core.info('일정에 할 일이 설정에 없어 건너뜁니다. 필요하면 `open`이나 `remind`를 적으세요.');
+  for (const task of tasks) {
+    if (task === 'open' && (await openReleasePull(config))) return;
+    if (task === 'remind' && config.remind) await remind(config, config.remind);
+  }
 }
 
 // 일정으로 실행하면 이벤트에 레포 정보가 없을 수 있다. 일정은 늘 기본 브랜치에서 실행된다.
@@ -113,7 +120,8 @@ async function onButton() {
   if (from && context.ref === `refs/heads/${from}`) {
     // 버전은 PR 제목으로 정한다. 조용히 버리면 적은 버전으로 릴리스된다고 오해한다.
     if (core.getInput('version')) throw new Error('릴리스 PR을 열 때는 버전을 비우고, PR 제목을 원하는 버전으로 바꾸세요.');
-    return openReleasePull(config);
+    await openReleasePull(config);
+    return;
   }
   if (context.ref !== `refs/heads/${to}`) {
     const open = from ? ` 릴리스 PR을 열려면 \`${from}\`을(를) 고르세요.` : '';
@@ -125,12 +133,11 @@ async function onButton() {
 }
 
 /** 다른 workflow 로 하는 배포가 끝나면 그 커밋의 버전과 결과를 알린다. */
-async function onDeploy(run: Parameters<typeof deployMessage>[2] & { head_sha: string }) {
+async function onDeploy(config: Config, run: Parameters<typeof deployMessage>[2] & { head_sha: string }) {
   if (run.conclusion === 'skipped') return core.info('건너뛴 배포라 알리지 않습니다.');
-  const config = readConfig();
   const version = latestTag(schemeOf(config), tagsAt(run.head_sha));
   if (!version) return core.info('릴리스하지 않은 커밋의 배포라 알리지 않습니다.');
-  await notify(webhookUrl(), deployMessage(context.repo.repo, version, run));
+  await notify(webhookUrl(config), deployMessage(context.repo.repo, version, run));
   if (config.health && run.conclusion === 'success') await checkHealth(config, config.health, version, run.head_sha);
 }
 
@@ -151,11 +158,12 @@ async function checkHealth(config: Config, health: NonNullable<Config['health']>
   } catch (error) {
     core.warning(`되돌리기 PR을 열지 못했습니다: ${(error as Error).message}`);
   }
-  await notify(webhookUrl(), unhealthyMessage(context.repo.repo, version, runUrl(), result));
+  await notify(webhookUrl(config), unhealthyMessage(context.repo.repo, version, runUrl(), result));
 }
 
 /** CI가 끝나면 릴리스 PR의 체크 결과를 고친다. */
 async function onCi(config: Config, headSha: string) {
+  if (!config.risk || !config.checks) return core.info('설정에서 `risk`나 `checks`가 꺼져 있어 건너뜁니다.');
   const target = targetOf(config, releaseBranch(config));
   const pull = await openedPull(target);
   if (pull?.head.sha !== headSha) return core.info('열린 릴리스 PR의 최신 커밋이 아니라 건너뜁니다.');
@@ -165,14 +173,14 @@ async function onCi(config: Config, headSha: string) {
   await preview({ ...target, config: parseConfig(fileAt(merge, CONFIG_PATH)) }, pull.number, merge);
 }
 
-type WorkflowRun = Parameters<typeof onDeploy>[0] & Parameters<typeof workflowRunKind>[0];
+type WorkflowRun = Parameters<typeof onDeploy>[1] & Parameters<typeof workflowRunKind>[0];
 
 async function onWorkflowRun(run: WorkflowRun) {
   const config = readConfig();
-  const kind = workflowRunKind(run, config.ci, `${context.repo.owner}/${context.repo.repo}`);
+  const kind = workflowRunKind(run, config, `${context.repo.owner}/${context.repo.repo}`);
   if (kind === 'ci') return onCi(config, run.head_sha);
-  if (kind === 'deploy') return onDeploy(run);
-  core.info('fork의 CI이거나, 설정의 `ci`에 없는 PR 실행이라 건너뜁니다.');
+  if (kind === 'deploy') return onDeploy(config, run);
+  core.info(`\`${run.name}\`은(는) 설정의 \`ci\`와 \`deploy\`에 없거나, fork 또는 PR에서 실행되어 건너뜁니다.`);
 }
 
 async function run() {

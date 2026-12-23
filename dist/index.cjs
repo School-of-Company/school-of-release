@@ -34252,9 +34252,9 @@ async function readChecks(sha) {
     return { hasFailed: false, reasons: ["\uCCB4\uD06C \uACB0\uACFC\uB97C \uC77D\uC9C0 \uBABB\uD568"] };
   }
 }
-function workflowRunKind(run2, ci, repo) {
+function workflowRunKind(run2, { ci, deploy }, repo) {
   if (ci.includes(run2.name)) return run2.head_repository?.full_name === repo ? "ci" : void 0;
-  return run2.event === "pull_request" ? void 0 : "deploy";
+  return deploy.includes(run2.name) && run2.event !== "pull_request" ? "deploy" : void 0;
 }
 
 // src/comment.ts
@@ -34325,6 +34325,22 @@ function calver(format) {
 }
 
 // src/config.ts
+var SWITCHES = {
+  /** 릴리스 PR의 위험도 신호등. */
+  risk: true,
+  /** 위험도에 체크 결과를 넣는다. */
+  checks: true,
+  /** 빠진 긴급 수정 경고. */
+  hotfix: true,
+  /** 위험한 마이그레이션 경고. */
+  migration: true,
+  /** 릴리스에 포함된 PR에 버전을 댓글로 남긴다. */
+  comment: false,
+  /** Discord 알림. 웹훅이 있어야 보낸다. */
+  discord: true,
+  /** 일정에 맞춰 릴리스 PR을 연다. */
+  open: false
+};
 var NOTES = ["scope", "type", "list", "summary"];
 var LEVELS = ["major", "minor", "patch"];
 var MAX_HEALTH_MINUTES = 5;
@@ -34346,7 +34362,10 @@ function parseConfig(text) {
       }
     }
   };
-  checkKeys(raw, ["version", "scheme", "format", "notes", "branches", "bump", "checklist", "comment", "ci", "health", "remind"]);
+  checkKeys(raw, [
+    ...["version", "scheme", "format", "bump", "notes", "branches", "checklist", "ci", "deploy", "health", "remind"],
+    ...Object.keys(SWITCHES)
+  ]);
   if (raw.version !== 1) problems.push("`version`: 1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
   if (raw.scheme !== "calver" && raw.scheme !== "semver") {
     problems.push("`scheme`: calver \uB610\uB294 semver\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
@@ -34410,13 +34429,29 @@ function parseConfig(text) {
       if (!isText(item.note)) problems.push(`\`${name}.note\`: \uBCF4\uC5EC\uC904 \uBB38\uAD6C\uB97C \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.`);
     });
   }
-  const comment = raw.comment ?? false;
-  if (typeof comment !== "boolean") problems.push("`comment`: true \uB610\uB294 false\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
-  const ci = raw.ci ?? [];
-  if (!Array.isArray(ci) || !ci.every(isText)) problems.push("`ci`: workflow \uC774\uB984\uC758 \uBAA9\uB85D\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  const switches = { ...SWITCHES };
+  for (const key of Object.keys(SWITCHES)) {
+    if (raw[key] === void 0) continue;
+    if (typeof raw[key] !== "boolean") problems.push(`\`${key}\`: true \uB610\uB294 false\uC5EC\uC57C \uD569\uB2C8\uB2E4.`);
+    switches[key] = raw[key];
+  }
+  if (switches.open === true && isFields(branches) && branches.from === void 0) {
+    problems.push("`open`: \uB9B4\uB9AC\uC2A4 PR\uC744 \uBCF4\uB0BC \uBE0C\uB79C\uCE58\uB97C `branches.from`\uC5D0 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  }
+  const { ci, deploy } = Object.fromEntries(
+    ["ci", "deploy"].map((key) => {
+      const names = raw[key] ?? [];
+      if (Array.isArray(names) && names.every(isText)) return [key, names];
+      problems.push(`\`${key}\`: workflow \uC774\uB984\uC758 \uBAA9\uB85D\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4. \uC608: \`${key}: [${key === "ci" ? "CI" : "CD"}]\``);
+      return [key, []];
+    })
+  );
+  for (const name of deploy.filter((name2) => ci.includes(name2))) {
+    problems.push(`\`deploy\`: \`${name}\`\uC740(\uB294) \`ci\`\uC5D0\uB3C4 \uC788\uC2B5\uB2C8\uB2E4. \uD55C\uCABD\uC5D0\uB9CC \uC801\uC73C\uC138\uC694.`);
+  }
   let health;
   if (raw.health !== void 0 && !isFields(raw.health)) {
-    problems.push("`health`: `url`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+    problems.push("`health`: `url`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4. \uB044\uB824\uBA74 `health`\uB97C \uC9C0\uC6B0\uC138\uC694.");
   } else if (raw.health) {
     const { url, minutes = 3 } = raw.health;
     checkKeys(raw.health, ["url", "minutes"], "health.");
@@ -34426,12 +34461,15 @@ function parseConfig(text) {
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_HEALTH_MINUTES) {
       problems.push(`\`health.minutes\`: 1\uBD80\uD130 ${MAX_HEALTH_MINUTES}\uAE4C\uC9C0\uC758 \uC815\uC218\uC5EC\uC57C \uD569\uB2C8\uB2E4.`);
     }
+    if (deploy.length === 0) {
+      problems.push("`health`: \uBC30\uD3EC workflow\uC758 \uC774\uB984\uC744 `deploy`\uC5D0 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4. \uC608: `deploy: [CD]`");
+    }
     health = { url, minutes };
   }
   const { remind: remind2 } = raw;
   if (remind2 !== void 0) {
     if (!isFields(remind2) || remind2.pulls === void 0 && remind2.days === void 0) {
-      problems.push("`remind`: `pulls`\uC640 `days` \uC911 \uD558\uB098 \uC774\uC0C1\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+      problems.push("`remind`: `pulls`\uC640 `days` \uC911 \uD558\uB098 \uC774\uC0C1\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4. \uB044\uB824\uBA74 `remind`\uB97C \uC9C0\uC6B0\uC138\uC694.");
     }
     if (isFields(remind2)) {
       checkKeys(remind2, ["pulls", "days"], "remind.");
@@ -34447,7 +34485,7 @@ function parseConfig(text) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { notes, branches, checklist, comment, ci, health, remind: remind2 };
+  const common = { ...switches, notes, branches, checklist, ci, deploy, health, remind: remind2 };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
@@ -34471,7 +34509,7 @@ ${pullUrl}`;
 ${runUrl2}`;
 }
 async function notify(webhook, content2) {
-  if (!webhook) return;
+  if (!webhook) return info("Discord \uC6F9\uD6C5\uC774 \uC5C6\uAC70\uB098 \uC124\uC815\uC5D0\uC11C \uAEBC\uC838 \uC788\uC5B4 \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   try {
     const response = await fetch(webhook, {
       method: "POST",
@@ -34943,14 +34981,14 @@ function riskLine(input) {
   const reasons = [
     ...isBreaking ? [BREAKING] : [],
     ...input.hasMissing ? ["\uBE60\uC9C4 \uAE34\uAE09 \uC218\uC815"] : [],
-    ...input.checks.reasons,
+    ...input.checks?.reasons ?? [],
     ...input.hasChangedMigration ? ["\uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uBCC0\uACBD"] : [],
     ...input.hasRiskyMigration ? ["\uC774\uC804 \uBC84\uC804\uACFC \uB9DE\uC9C0 \uC54A\uB294 \uB9C8\uC774\uADF8\uB808\uC774\uC158"] : [],
     ...input.checklist.map((note) => note.trim().replace(/\s+/g, " ")),
     ...isLarge ? [`\uD070 \uBCC0\uACBD(\uCEE4\uBC0B ${count}\uAC1C, \uD30C\uC77C ${input.fileCount}\uAC1C)`] : []
   ];
   if (reasons.length === 0) return "\u{1F7E2} **\uD2B9\uC774 \uC0AC\uD56D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4**: \uC810\uAC80\uD55C \uD56D\uBAA9\uC5D0 \uD574\uB2F9\uD558\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4";
-  const isHigh = isBreaking || input.hasMissing || input.checks.hasFailed || input.hasChangedMigration || reasons.length > 1;
+  const isHigh = isBreaking || input.hasMissing || input.checks?.hasFailed || input.hasChangedMigration || reasons.length > 1;
   return `${isHigh ? "\u{1F534} **\uC8FC\uC758\uD574\uC11C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**" : "\u{1F7E1} **\uD655\uC778\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**"}: ${reasons.join(", ")}`;
 }
 
@@ -35065,19 +35103,22 @@ async function preview(target, pullNumber, merge2 = "HEAD") {
   const previous = latestTag(scheme, tags);
   const base = previous ?? `${merge2}^1`;
   const changes = await changesBetween(target, base, merge2);
-  const missing = missingWarning(commitsMissingFrom(`${merge2}^2`, `${merge2}^1`), { from: pull.head.ref, to: branches.to });
-  const migrations = checkMigrations(migrationChanges(base, merge2));
+  const missing = config.hotfix ? missingWarning(commitsMissingFrom(`${merge2}^2`, `${merge2}^1`), { from: pull.head.ref, to: branches.to }) : [];
+  const migrations = checkMigrations(config.migration ? migrationChanges(base, merge2) : []);
   const migrationNotes = migrationWarnings(migrations);
-  const checks = await readChecks(pull.head.sha);
-  changes.risk = riskLine({
-    commits: changes.commits,
-    fileCount: changes.files.length,
-    checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
-    hasMissing: missing.length > 0,
-    checks,
-    hasChangedMigration: migrations.changed.length > 0,
-    hasRiskyMigration: migrations.risky.length > 0
-  });
+  const currentChecks = async () => config.risk && config.checks ? readChecks(pull.head.sha) : void 0;
+  const checks = await currentChecks();
+  if (config.risk) {
+    changes.risk = riskLine({
+      commits: changes.commits,
+      fileCount: changes.files.length,
+      checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
+      hasMissing: missing.length > 0,
+      checks,
+      hasChangedMigration: migrations.changed.length > 0,
+      hasRiskyMigration: migrations.risky.length > 0
+    });
+  }
   changes.warnings.unshift(...missing, ...migrationNotes);
   const version = nextVersion({
     scheme,
@@ -35090,7 +35131,7 @@ async function preview(target, pullNumber, merge2 = "HEAD") {
   const body = writeNotes(oldBody, marker, notesFor(config, changes, version, previous));
   if (pull.title !== version || oldBody !== body) {
     await octokit.rest.pulls.update({ ...context2.repo, pull_number, title: version, body });
-    if (!(0, import_node_util.isDeepStrictEqual)(await readChecks(pull.head.sha), checks)) return preview(target, pullNumber, merge2);
+    if (!(0, import_node_util.isDeepStrictEqual)(await currentChecks(), checks)) return preview(target, pullNumber, merge2);
   }
   info(`\uB2E4\uC74C \uBC84\uC804: ${version}${requested ? " (\uC9C1\uC811 \uC9C0\uC815)" : ""}, \uC774\uC804 \uBC84\uC804: ${previous ?? "\uC5C6\uC74C"}`);
 }
@@ -35143,6 +35184,10 @@ async function publish(target, sha, source) {
 
 // src/remind.ts
 var DAY = 24 * 60 * 60 * 1e3;
+var scheduledTasks = ({ open: open2, discord, remind: remind2 }) => [
+  ...open2 ? ["open"] : [],
+  ...discord && remind2 ? ["remind"] : []
+];
 var isDue = ({ pulls = Infinity, days = Infinity }, waiting) => waiting.pulls >= pulls || waiting.days >= days;
 function reminderMessage(repo, { pulls, commits, days }, url) {
   const waiting = pulls > 0 ? `PR\uC774 ${pulls}\uAC1C` : `\uCEE4\uBC0B\uC774 ${commits}\uAC1C`;
@@ -35285,44 +35330,50 @@ function targetOf(config, to) {
     branches: { ...config.branches, to }
   };
 }
-function webhookUrl() {
+function webhookUrl(config) {
   const webhook = getInput("discord_webhook");
   if (webhook) setSecret(webhook);
-  return webhook;
+  return config.discord ? webhook : "";
 }
 var runUrl = () => `${context2.serverUrl}/${context2.repo.owner}/${context2.repo.repo}/actions/runs/${context2.runId}`;
-async function notifyFailure(name, action) {
+async function notifyFailure(config, name, action) {
   try {
-    await action();
+    return await action();
   } catch (error2) {
-    await notify(webhookUrl(), `\u274C **${context2.repo.repo}** ${name} \uC2E4\uD328
+    await notify(webhookUrl(config), `\u274C **${context2.repo.repo}** ${name} \uC2E4\uD328
 ${error2.message}
 ${runUrl()}`);
     throw error2;
   }
 }
-var release = (...[target, sha, source]) => notifyFailure("\uB9B4\uB9AC\uC2A4", async () => {
+var release = (...[target, sha, source]) => notifyFailure(target.config, "\uB9B4\uB9AC\uC2A4", async () => {
   const released = await publish(target, sha, source);
   setOutputs(released);
-  await notify(webhookUrl(), `\u{1F680} **${context2.repo.repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
+  await notify(webhookUrl(target.config), `\u{1F680} **${context2.repo.repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
 ${released.url}`);
   if (target.config.comment) await commentOnPulls(target.octokit, released);
 });
-var openReleasePull = (config) => notifyFailure("\uB9B4\uB9AC\uC2A4 PR \uC5F4\uAE30", async () => {
+var openReleasePull = (config) => notifyFailure(config, "\uB9B4\uB9AC\uC2A4 PR \uC5F4\uAE30", async () => {
   const url = await openPull(targetOf(config, releaseBranch(config)));
-  if (url) await notify(webhookUrl(), `\u{1F4E6} **${context2.repo.repo}** \uB9B4\uB9AC\uC2A4 PR\uC774 \uC5F4\uB838\uC2B5\uB2C8\uB2E4
+  if (url) await notify(webhookUrl(config), `\u{1F4E6} **${context2.repo.repo}** \uB9B4\uB9AC\uC2A4 PR\uC774 \uC5F4\uB838\uC2B5\uB2C8\uB2E4
 ${url}`);
+  return url;
 });
-var remind = (config, limits) => notifyFailure("\uB9B4\uB9AC\uC2A4 \uBC00\uB9BC \uD655\uC778", async () => {
+var remind = (config, limits) => notifyFailure(config, "\uB9B4\uB9AC\uC2A4 \uBC00\uB9BC \uD655\uC778", async () => {
   const message = await findReminder(targetOf(config, releaseBranch(config)), limits);
   if (!message) return;
-  const webhook = webhookUrl();
+  const webhook = webhookUrl(config);
   if (!webhook) return warning("\uB9B4\uB9AC\uC2A4\uAC00 \uBC00\uB838\uC9C0\uB9CC Discord \uC6F9\uD6C5\uC774 \uC5C6\uC5B4 \uC54C\uB9AC\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
   await notify(webhook, message);
 });
-function onSchedule() {
+async function onSchedule() {
   const config = readConfig();
-  return config.remind ? remind(config, config.remind) : openReleasePull(config);
+  const tasks = scheduledTasks(config);
+  if (tasks.length === 0) info("\uC77C\uC815\uC5D0 \uD560 \uC77C\uC774 \uC124\uC815\uC5D0 \uC5C6\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4. \uD544\uC694\uD558\uBA74 `open`\uC774\uB098 `remind`\uB97C \uC801\uC73C\uC138\uC694.");
+  for (const task of tasks) {
+    if (task === "open" && await openReleasePull(config)) return;
+    if (task === "remind" && config.remind) await remind(config, config.remind);
+  }
 }
 var releaseBranch = (config) => config.branches.to ?? context2.payload.repository?.default_branch ?? context2.ref.replace("refs/heads/", "");
 async function onPullRequest(pull) {
@@ -35343,7 +35394,8 @@ async function onButton() {
   const { from } = config.branches;
   if (from && context2.ref === `refs/heads/${from}`) {
     if (getInput("version")) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4 \uB54C\uB294 \uBC84\uC804\uC744 \uBE44\uC6B0\uACE0, PR \uC81C\uBAA9\uC744 \uC6D0\uD558\uB294 \uBC84\uC804\uC73C\uB85C \uBC14\uAFB8\uC138\uC694.");
-    return openReleasePull(config);
+    await openReleasePull(config);
+    return;
   }
   if (context2.ref !== `refs/heads/${to}`) {
     const open2 = from ? ` \uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \`${from}\`\uC744(\uB97C) \uACE0\uB974\uC138\uC694.` : "";
@@ -35352,12 +35404,11 @@ async function onButton() {
   const requested = getInput("version").replace(/^(?=\d)/, "v");
   await release(targetOf(config, to), context2.sha, requested ? { requested } : {});
 }
-async function onDeploy(run2) {
+async function onDeploy(config, run2) {
   if (run2.conclusion === "skipped") return info("\uAC74\uB108\uB6F4 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-  const config = readConfig();
   const version = latestTag(schemeOf(config), tagsAt(run2.head_sha));
   if (!version) return info("\uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B\uC758 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-  await notify(webhookUrl(), deployMessage(context2.repo.repo, version, run2));
+  await notify(webhookUrl(config), deployMessage(context2.repo.repo, version, run2));
   if (config.health && run2.conclusion === "success") await checkHealth(config, config.health, version, run2.head_sha);
 }
 async function checkHealth(config, health, version, sha) {
@@ -35376,9 +35427,10 @@ async function checkHealth(config, health, version, sha) {
   } catch (error2) {
     warning(`\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
   }
-  await notify(webhookUrl(), unhealthyMessage(context2.repo.repo, version, runUrl(), result));
+  await notify(webhookUrl(config), unhealthyMessage(context2.repo.repo, version, runUrl(), result));
 }
 async function onCi(config, headSha) {
+  if (!config.risk || !config.checks) return info("\uC124\uC815\uC5D0\uC11C `risk`\uB098 `checks`\uAC00 \uAEBC\uC838 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4.");
   const target = targetOf(config, releaseBranch(config));
   const pull = await openedPull(target);
   if (pull?.head.sha !== headSha) return info("\uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC758 \uCD5C\uC2E0 \uCEE4\uBC0B\uC774 \uC544\uB2C8\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
@@ -35388,10 +35440,10 @@ async function onCi(config, headSha) {
 }
 async function onWorkflowRun(run2) {
   const config = readConfig();
-  const kind = workflowRunKind(run2, config.ci, `${context2.repo.owner}/${context2.repo.repo}`);
+  const kind = workflowRunKind(run2, config, `${context2.repo.owner}/${context2.repo.repo}`);
   if (kind === "ci") return onCi(config, run2.head_sha);
-  if (kind === "deploy") return onDeploy(run2);
-  info("fork\uC758 CI\uC774\uAC70\uB098, \uC124\uC815\uC758 `ci`\uC5D0 \uC5C6\uB294 PR \uC2E4\uD589\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
+  if (kind === "deploy") return onDeploy(config, run2);
+  info(`\`${run2.name}\`\uC740(\uB294) \uC124\uC815\uC758 \`ci\`\uC640 \`deploy\`\uC5D0 \uC5C6\uAC70\uB098, fork \uB610\uB294 PR\uC5D0\uC11C \uC2E4\uD589\uB418\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4.`);
 }
 async function run() {
   if (context2.payload.pull_request) return onPullRequest(context2.payload.pull_request);

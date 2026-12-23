@@ -28,7 +28,7 @@ export function unhealthyMessage(
 
 /** 알림을 보낸다. 알림 때문에 릴리스가 실패로 보이지 않도록 던지지 않고 경고만 남긴다. */
 export async function notify(webhook: string, content: string): Promise<void> {
-  if (!webhook) return;
+  if (!webhook) return core.info('Discord 웹훅이 없거나 설정에서 꺼져 있어 알리지 않습니다.');
   try {
     const response = await fetch(webhook, {
       method: 'POST',
