@@ -59,6 +59,8 @@ export async function preview(target: Target, pullNumber: number): Promise<void>
   const pull_number = pullNumber;
   // 이벤트가 생긴 뒤에 사람이 고쳤을 수 있어 최신 내용을 다시 읽는다.
   const { data: pull } = await octokit.rest.pulls.get({ ...context.repo, pull_number });
+  // 머지한 뒤에 실행되면 이미 릴리스한 PR을 다음 버전으로 바꾸게 된다.
+  if (pull.state === 'closed') return core.info('이미 닫힌 PR이라 건너뜁니다.');
   const oldBody = pull.body ?? '';
   const botVersion = botVersionIn(oldBody);
   const requested = versionFromTitle(scheme, pull.title, botVersion);

@@ -34589,6 +34589,7 @@ async function preview(target, pullNumber) {
   const scheme = schemeOf(config);
   const pull_number = pullNumber;
   const { data: pull } = await octokit.rest.pulls.get({ ...context2.repo, pull_number });
+  if (pull.state === "closed") return info("\uC774\uBBF8 \uB2EB\uD78C PR\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
   const oldBody = pull.body ?? "";
   const botVersion = botVersionIn(oldBody);
   const requested = versionFromTitle(scheme, pull.title, botVersion);
