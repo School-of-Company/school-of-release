@@ -28,6 +28,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, edited, closed]
+  push:
+    branches: [main] # 긴급 수정이 들어오면 열린 릴리스 PR을 다시 확인
   workflow_dispatch:
     inputs:
       version:
@@ -55,7 +57,7 @@ jobs:
 
 - 복사할 때 **브랜치 이름, `cron` 시각, `workflow_run.workflows`의 이름**을 레포에 맞춥니다. GitHub가 workflow에서만 읽는 값이라 설정 파일로 옮길 수 없습니다. 시크릿도 설정 파일에 적지 않습니다.
 - 꺼진 기능의 이벤트가 오면 로그만 남기고 성공으로 끝납니다.
-- 일정과 `workflow_run`은 두 파일이 모두 기본 브랜치에 있어야 동작합니다.
+- 일정과 `workflow_run`은 두 파일이 모두 기본 브랜치에, `push`는 `main`에 있어야 동작합니다.
 - `permissions`는 셋 다 적어야 합니다. 하나라도 빠지면 GitHub가 실행을 거부합니다.
 - 시크릿은 둘 다 없어도 됩니다. Discord 웹훅이 없으면 알리지 않고, App 키가 없으면 기본 토큰을 씁니다.
 
@@ -239,7 +241,7 @@ health:                   # 배포 후 상태 확인. 비정상이면 되돌리�
 
 ### 빠진 긴급 수정 경고
 
-`main`에 바로 넣고 `develop`으로 옮기지 않은 커밋이 있으면 릴리스 PR 맨 위에 보여줍니다. `main`을 `develop`에 머지하거나 cherry-pick으로 옮기면 사라집니다.
+`main`에 바로 넣고 `develop`으로 옮기지 않은 커밋이 있으면 릴리스 PR 맨 위에 보여줍니다. 릴리스 PR이 열린 뒤에 넣어도 자동으로 나타납니다. `main`을 `develop`에 머지하거나 cherry-pick으로 옮기면 사라집니다.
 
 ## 알아둘 점
 
