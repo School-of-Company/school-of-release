@@ -1,10 +1,10 @@
 import * as core from '@actions/core';
 import { context } from '@actions/github';
 import { calver } from './calver.ts';
-import { findWarnings } from './checklist.ts';
+import { findWarnings, missingWarning } from './checklist.ts';
 import type { Commit } from './commits.ts';
 import type { Config } from './config.ts';
-import { commitsBetween, filesBetween, isMergeCommit, listTags, oldestDate, tagsAt } from './git.ts';
+import { commitsBetween, commitsMissingFrom, filesBetween, isMergeCommit, listTags, oldestDate, tagsAt } from './git.ts';
 import { closedPulls, ensureRelease, type Octokit } from './github.ts';
 import { type PullRequest, pullsInRange, renderNotes } from './notes.ts';
 import { botVersionIn, writeNotes } from './pr-body.ts';
@@ -82,7 +82,7 @@ export async function openPull({ octokit, branches }: Target): Promise<string | 
 
 /** 릴리스 PR의 제목과 본문을 다음 버전과 노트로 채운다. */
 export async function preview(target: Target, pullNumber: number): Promise<void> {
-  const { octokit, config } = target;
+  const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
   const pull_number = pullNumber;
   // 이벤트가 생긴 뒤에 사람이 고쳤을 수 있어 최신 내용을 다시 읽는다.
@@ -97,6 +97,9 @@ export async function preview(target: Target, pullNumber: number): Promise<void>
   const previous = latestTag(scheme, tags);
   // HEAD 는 PR을 머지했을 때의 커밋이고, 첫 부모가 지금의 `to` 브랜치다.
   const changes = await changesBetween(target, previous ?? 'HEAD^1', 'HEAD');
+  // 지금 고쳐야 할 일이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
+  const missing = missingWarning(commitsMissingFrom('HEAD^2', 'HEAD^1'), { from: pull.head.ref, to: branches.to });
+  changes.warnings.unshift(...missing);
   const version = nextVersion({
     scheme,
     tags,

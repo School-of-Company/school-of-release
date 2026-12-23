@@ -122,6 +122,10 @@ checklist:
 | `list` | PR 제목과 작성자 목록 |
 | `summary` | PR 번호의 범위 한 줄 |
 
+### 빠진 긴급 수정 경고
+
+`main`에 바로 넣고 `develop`으로 옮기지 않은 커밋이 있으면 릴리스 PR 맨 위에 보여줍니다. `main`을 `develop`에 머지하거나 cherry-pick으로 옮기면 사라집니다. 설정은 필요 없습니다.
+
 ## 알아둘 점
 
 - **App을 연결하지 않으면 태그로 시작하는 배포가 자동으로 실행되지 않습니다.** GitHub 기본 토큰으로 만든 태그는 다른 workflow를 실행하지 못합니다. `needs: release`로 배포 job을 이어 붙이고 `needs.release.outputs.tag`를 쓰세요. `main` push로 시작하는 배포는 그대로 실행됩니다.

@@ -34364,6 +34364,7 @@ var lines = (text) => text.split("\n").filter(Boolean);
 var listTags = () => lines(git("tag", "--list"));
 var tagsAt = (ref) => lines(git("tag", "--points-at", ref));
 var commitsBetween = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", `${from}..${to}`));
+var commitsMissingFrom = (from, to) => parseLog(git("log", "-z", "--format=%H%n%P%n%s%n%b", "--no-merges", "--cherry-pick", "--right-only", `${from}...${to}`));
 var oldestDate = (from, to) => new Date(Math.min(...lines(git("log", "--format=%ct", `${from}..${to}`)).map(Number)) * 1e3);
 var isMergeCommit = (sha) => git("log", "-1", "--format=%P", sha).trim().includes(" ");
 var isShallow = () => git("rev-parse", "--is-shallow-repository").trim() === "true";
@@ -34377,51 +34378,6 @@ function parseLog(log) {
 
 // src/checklist.ts
 var import_node_path = require("node:path");
-var findWarnings = (checklist, files) => checklist.filter(({ paths }) => files.some((file) => paths.some((pattern) => (0, import_node_path.matchesGlob)(file, pattern)))).map(({ note }) => note);
-
-// src/github.ts
-async function closedPulls(octokit, since) {
-  const pulls = [];
-  const pages = octokit.paginate.iterator(octokit.rest.pulls.list, {
-    ...context2.repo,
-    state: "closed",
-    sort: "updated",
-    direction: "desc",
-    per_page: 100
-  });
-  for await (const { data } of pages) {
-    for (const pull of data) {
-      if (new Date(pull.updated_at) < since) return pulls;
-      pulls.push({
-        number: pull.number,
-        title: pull.title,
-        author: pull.user?.login ?? "ghost",
-        mergeSha: pull.merged_at ? pull.merge_commit_sha : null,
-        head: pull.head.ref,
-        base: pull.base.ref
-      });
-    }
-  }
-  return pulls;
-}
-async function ensureRelease(octokit, { version, sha, notes, exists: exists2 }) {
-  if (exists2) {
-    try {
-      const { data: data2 } = await octokit.rest.repos.getReleaseByTag({ ...context2.repo, tag: version });
-      return data2.html_url;
-    } catch (error2) {
-      if (error2.status !== 404) throw error2;
-    }
-  }
-  const { data } = await octokit.rest.repos.createRelease({
-    ...context2.repo,
-    tag_name: version,
-    target_commitish: sha,
-    name: version,
-    body: notes
-  });
-  return data.html_url;
-}
 
 // src/commits.ts
 var CHANGE = /^([a-z]+)(?:\(([^)]+)\))?(!)?\s*::?\s*(\S.*)$/i;
@@ -34503,6 +34459,65 @@ function renderNotes(input) {
   return notes.length <= MAX_LENGTH2 ? notes : `${notes.slice(0, MAX_LENGTH2)}
 
 (\uAE38\uC5B4\uC11C \uC904\uC600\uC2B5\uB2C8\uB2E4)`;
+}
+
+// src/checklist.ts
+var MAX_COMMITS = 10;
+var findWarnings = (checklist, files) => checklist.filter(({ paths }) => files.some((file) => paths.some((pattern) => (0, import_node_path.matchesGlob)(file, pattern)))).map(({ note }) => note);
+function missingWarning(commits, { from, to }) {
+  if (commits.length === 0) return [];
+  const rest = commits.length - MAX_COMMITS;
+  return [
+    [
+      `\`${from}\`\uC5D0 \uC5C6\uB294 \`${to}\` \uCEE4\uBC0B\uC774 ${commits.length}\uAC1C \uC788\uC2B5\uB2C8\uB2E4. \`${to}\`\uC744(\uB97C) \`${from}\`\uC5D0 \uBA38\uC9C0\uD558\uC138\uC694.`,
+      ...commits.slice(0, MAX_COMMITS).map(({ sha, subject }) => `  - ${sha.slice(0, 7)} ${muteMentions(subject)}`),
+      ...rest > 0 ? [`  - \uC678 ${rest}\uAC1C`] : []
+    ].join("\n")
+  ];
+}
+
+// src/github.ts
+async function closedPulls(octokit, since) {
+  const pulls = [];
+  const pages = octokit.paginate.iterator(octokit.rest.pulls.list, {
+    ...context2.repo,
+    state: "closed",
+    sort: "updated",
+    direction: "desc",
+    per_page: 100
+  });
+  for await (const { data } of pages) {
+    for (const pull of data) {
+      if (new Date(pull.updated_at) < since) return pulls;
+      pulls.push({
+        number: pull.number,
+        title: pull.title,
+        author: pull.user?.login ?? "ghost",
+        mergeSha: pull.merged_at ? pull.merge_commit_sha : null,
+        head: pull.head.ref,
+        base: pull.base.ref
+      });
+    }
+  }
+  return pulls;
+}
+async function ensureRelease(octokit, { version, sha, notes, exists: exists2 }) {
+  if (exists2) {
+    try {
+      const { data: data2 } = await octokit.rest.repos.getReleaseByTag({ ...context2.repo, tag: version });
+      return data2.html_url;
+    } catch (error2) {
+      if (error2.status !== 404) throw error2;
+    }
+  }
+  const { data } = await octokit.rest.repos.createRelease({
+    ...context2.repo,
+    tag_name: version,
+    target_commitish: sha,
+    name: version,
+    body: notes
+  });
+  return data.html_url;
 }
 
 // src/pr-body.ts
@@ -34611,7 +34626,7 @@ async function openPull({ octokit, branches }) {
   return pull.html_url;
 }
 async function preview(target, pullNumber) {
-  const { octokit, config } = target;
+  const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
   const pull_number = pullNumber;
   const { data: pull } = await octokit.rest.pulls.get({ ...context2.repo, pull_number });
@@ -34622,6 +34637,8 @@ async function preview(target, pullNumber) {
   const tags = listTags();
   const previous = latestTag(scheme, tags);
   const changes = await changesBetween(target, previous ?? "HEAD^1", "HEAD");
+  const missing = missingWarning(commitsMissingFrom("HEAD^2", "HEAD^1"), { from: pull.head.ref, to: branches.to });
+  changes.warnings.unshift(...missing);
   const version = nextVersion({
     scheme,
     tags,

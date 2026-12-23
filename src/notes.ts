@@ -34,7 +34,7 @@ export function pullsInRange(
 }
 
 /** `@Transactional` 같은 말이 같은 이름의 GitHub 사용자를 부르지 않게 한다. 코드 표시 안은 원래 안전하다. */
-const muteMentions = (text: string) =>
+export const muteMentions = (text: string) =>
   text
     .split(/(`[^`]*`)/)
     .map((part, index) => (index % 2 === 0 ? part.replace(/@(?=\w)/g, '@\u200b') : part))

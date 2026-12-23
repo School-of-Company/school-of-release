@@ -12,6 +12,10 @@ export const tagsAt = (ref: string) => lines(git('tag', '--points-at', ref));
 export const commitsBetween = (from: string, to: string) =>
   parseLog(git('log', '-z', '--format=%H%n%P%n%s%n%b', `${from}..${to}`));
 
+/** `to` 에만 있는 커밋. 머지 커밋과, cherry-pick 으로 `from` 에 이미 옮긴 커밋은 뺀다. */
+export const commitsMissingFrom = (from: string, to: string) =>
+  parseLog(git('log', '-z', '--format=%H%n%P%n%s%n%b', '--no-merges', '--cherry-pick', '--right-only', `${from}...${to}`));
+
 /** 범위에서 가장 오래된 커밋의 시각. */
 export const oldestDate = (from: string, to: string) =>
   new Date(Math.min(...lines(git('log', '--format=%ct', `${from}..${to}`)).map(Number)) * 1000);
