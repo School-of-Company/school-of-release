@@ -2,9 +2,10 @@ import { expect, test } from 'vitest';
 import { calver } from './calver.ts';
 import { isRevertOf, newerVersion, revertBody } from './revert.ts';
 import { semver } from './semver.ts';
+import { TEXTS } from './texts.ts';
 
 const body = (warnings: string[] = []) =>
-  revertBody({ repo: 'o/r', pullNumber: 12, version: 'v1.2.0', branches: { from: 'develop', to: 'main' }, warnings });
+  revertBody({ repo: 'o/r', pullNumber: 12, version: 'v1.2.0', branches: { from: 'develop', to: 'main' }, warnings }, TEXTS.ko);
 
 test('되돌리기 PR 본문에 DB를 되돌리지 않는다고 적는다', () => {
   expect(body()).toContain('DB는 되돌리지 않습니다');

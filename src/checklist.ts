@@ -3,6 +3,7 @@ import type { Commit } from './commits.ts';
 import type { Config } from './config.ts';
 import { isMigration } from './migration.ts';
 import { muteMentions } from './notes.ts';
+import type { Texts } from './texts.ts';
 
 const MAX_COMMITS = 10;
 
@@ -17,14 +18,14 @@ export const countedWarnings = (checklist: Config['checklist'], files: string[],
   findWarnings(checklist, hasMigrationWarning ? files.filter((file) => !isMigration(file)) : files);
 
 /** `to` 에 바로 넣고 `from` 으로 옮기지 않은 커밋을 알리는 문구. */
-export function missingWarning(commits: Commit[], { from, to }: { from: string; to: string }): string[] {
+export function missingWarning(commits: Commit[], { from, to }: { from: string; to: string }, t: Texts): string[] {
   if (commits.length === 0) return [];
   const rest = commits.length - MAX_COMMITS;
   return [
     [
-      `\`${from}\`에 없는 \`${to}\` 커밋이 ${commits.length}개 있습니다. \`${to}\`을(를) \`${from}\`에 머지하세요.`,
+      t.missingCommits(from, to, commits.length),
       ...commits.slice(0, MAX_COMMITS).map(({ sha, subject }) => `  - ${sha.slice(0, 7)} ${muteMentions(subject)}`),
-      ...(rest > 0 ? [`  - 외 ${rest}개`] : []),
+      ...(rest > 0 ? [`  - ${t.more(rest)}`] : []),
     ].join('\n'),
   ];
 }

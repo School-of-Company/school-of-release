@@ -100,6 +100,7 @@ scheme: calver            # 필수. calver(날짜) | semver(커밋으로 계산)
 format: YYYYMMDD.N        # calver 전용. 버전의 모양
 # bump: { update: minor } # semver 전용. 커밋 type별로 올릴 자리
 notes: scope              # 릴리스 노트 방식. scope | type | list | summary
+language: ko              # 봇이 쓰는 문구의 언어. ko | en
 branches:
   from: develop           # 릴리스 PR을 보내는 브랜치. 없으면 버튼으로만 릴리스
   to: main                # 릴리스하는 브랜치
@@ -138,6 +139,7 @@ health:                   # 배포 후 상태 확인. 비정상이면 되돌리�
 | `format` | `YYYYMMDD.N` | `calver` 전용. `YYYY`, `YY`, `MM`, `DD`, `N`과 구분자 `.`, `-` |
 | `bump` | `feat`, `add`는 `minor` | `semver` 전용. 커밋 type별로 올릴 자리. 적지 않은 type은 `patch` |
 | `notes` | `scope` | [릴리스 노트 방식](#릴리스-노트-방식) |
+| `language` | `ko` | [봇이 쓰는 문구의 언어](#문구의-언어). `ko` 또는 `en` |
 | `branches.from` | 없음 | 릴리스 PR을 보내는 브랜치. 없으면 버튼으로만 릴리스 |
 | `branches.to` | 기본 브랜치 | 릴리스하는 브랜치 |
 | `risk` | `true` | [위험도 신호등](#위험도-신호등) |
@@ -169,6 +171,14 @@ health:                   # 배포 후 상태 확인. 비정상이면 되돌리�
 | `type` | 커밋 종류별 묶음 (새 기능, 버그 수정 등) |
 | `list` | PR 제목과 작성자 목록 |
 | `summary` | PR 번호의 범위 한 줄 |
+
+### 문구의 언어
+
+`language: en`을 적으면 봇이 GitHub와 Discord에 쓰는 문구가 영어로 나옵니다. 릴리스 노트, 릴리스 PR의 위험도와 경고, 되돌리기 PR, PR 댓글, Discord 알림에 적용합니다. 언어를 바꿔도 봇이 전에 쓴 노트, 댓글, 되돌리기 PR을 그대로 찾습니다.
+
+- PR 제목과 본문, 커밋 제목, `checklist`의 문구, 체크와 workflow와 브랜치의 이름은 사람이 쓴 그대로 둡니다.
+- Actions 실행 로그와 설정 파일의 오류는 한국어로 나옵니다.
+- 이미 발행한 Release와 이미 단 댓글은 다시 쓰지 않습니다.
 
 ### 배포 결과 알림
 

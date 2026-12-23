@@ -3662,8 +3662,8 @@ var require_webidl = __commonJS({
       return new TypeError(`${message.header}: ${message.message}`);
     };
     webidl.errors.conversionFailed = function(context3) {
-      const plural = context3.types.length === 1 ? "" : " one of";
-      const message = `${context3.argument} could not be converted to${plural}: ${context3.types.join(", ")}.`;
+      const plural2 = context3.types.length === 1 ? "" : " one of";
+      const message = `${context3.argument} could not be converted to${plural2}: ${context3.types.join(", ")}.`;
       return webidl.errors.exception({
         header: context3.prefix,
         message
@@ -11252,9 +11252,9 @@ var require_pluralizer = __commonJS({
       this: "these"
     };
     module2.exports = class Pluralizer {
-      constructor(singular, plural) {
+      constructor(singular, plural2) {
         this.singular = singular;
-        this.plural = plural;
+        this.plural = plural2;
       }
       pluralize(count) {
         const one = count === 1;
@@ -34211,33 +34211,36 @@ function latestChecks(runs, suites, own) {
     (run2) => !isSame(run2, own) && !runs.some((other) => isSame(run2, other) && timeOf(other) - timeOf(run2) > SAME_EVENT_MS)
   );
 }
-function nameList(runs) {
-  const names = [...new Set(runs.map(({ name }) => name))].map((name) => {
+function nameList(checks2, t) {
+  const names = checks2.map((name) => {
     const letters = [...name.replaceAll("`", "'").replace(/\s+/g, " ")];
     return `\`${letters.slice(0, MAX_NAME_LENGTH).join("")}${letters.length > MAX_NAME_LENGTH ? "\u2026" : ""}\``;
   });
   const rest = names.length - MAX_NAMES;
-  return names.slice(0, MAX_NAMES).join(", ") + (rest > 0 ? ` \uC678 ${rest}\uAC1C` : "");
+  return names.slice(0, MAX_NAMES).join(", ") + (rest > 0 ? ` ${t.more(rest)}` : "");
 }
-function summarizeChecks(runs) {
+function summarizeChecks(runs, t) {
   if (runs.every(({ conclusion }) => conclusion === "skipped")) {
-    return { hasFailed: false, reasons: ["\uD14C\uC2A4\uD2B8\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B(\uCCB4\uD06C \uC5C6\uC74C)"] };
+    return { hasFailed: false, reasons: [t.checks.none] };
   }
   const running = runs.filter(({ status }) => status !== "completed");
   const completed = runs.filter(({ status }) => status === "completed");
   const failed = completed.filter(({ conclusion }) => FAILED.includes(conclusion ?? ""));
   const stopped = completed.filter(({ conclusion }) => ![...FAILED, ...PASSED].includes(conclusion ?? ""));
-  const reason = (label, group) => group.length > 0 ? [`${label}(${nameList(group)})`] : [];
+  const reason = (label, group) => {
+    const names = [...new Set(group.map(({ name }) => name))];
+    return names.length > 0 ? [t.checks[label](nameList(names, t), names.length)] : [];
+  };
   return {
     hasFailed: failed.length > 0,
     reasons: [
-      ...reason("\uC2E4\uD328\uD55C \uCCB4\uD06C", failed),
-      ...reason("\uC544\uC9C1 \uB05D\uB098\uC9C0 \uC54A\uC740 \uCCB4\uD06C", running),
-      ...reason("\uC911\uB2E8\uB41C \uCCB4\uD06C", stopped)
+      ...reason("failed", failed),
+      ...reason("running", running),
+      ...reason("stopped", stopped)
     ]
   };
 }
-async function readChecks(sha) {
+async function readChecks(sha, t) {
   try {
     const octokit = getOctokit(getInput("check_token", { required: true }));
     const commit = { ...context2.repo, ref: sha, per_page: 100 };
@@ -34246,10 +34249,10 @@ async function readChecks(sha) {
       octokit.paginate(octokit.rest.checks.listSuitesForRef, commit),
       octokit.rest.checks.get({ ...context2.repo, check_run_id: Number(getInput("check_run_id")) })
     ]);
-    return summarizeChecks(latestChecks(runs, suites, own));
+    return summarizeChecks(latestChecks(runs, suites, own), t);
   } catch (error2) {
     warning(`\uCCB4\uD06C \uACB0\uACFC\uB97C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
-    return { hasFailed: false, reasons: ["\uCCB4\uD06C \uACB0\uACFC\uB97C \uC77D\uC9C0 \uBABB\uD568"] };
+    return { hasFailed: false, reasons: [t.checks.unread] };
   }
 }
 function workflowRunKind(run2, { ci, deploy }, repo) {
@@ -34258,9 +34261,9 @@ function workflowRunKind(run2, { ci, deploy }, repo) {
 }
 
 // src/comment.ts
-async function commentOnPulls(octokit, { version, url, pulls }) {
+async function commentOnPulls(octokit, { version, url, pulls }, t) {
   const marker = `<!-- school-of-release:comment ${version} -->`;
-  const body = `\uC774 PR\uC740 [${version}](${url}) \uB9B4\uB9AC\uC2A4\uC5D0 \uD3EC\uD568\uB418\uC5C8\uC2B5\uB2C8\uB2E4.
+  const body = `${t.pull.comment(version, url)}
 
 ${marker}`;
   for (const number of pulls) {
@@ -34342,6 +34345,7 @@ var SWITCHES = {
   open: false
 };
 var NOTES = ["scope", "type", "list", "summary"];
+var LANGUAGES = ["ko", "en"];
 var LEVELS = ["major", "minor", "patch"];
 var MAX_HEALTH_MINUTES = 5;
 var isFields = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -34363,7 +34367,8 @@ function parseConfig(text) {
     }
   };
   checkKeys(raw, [
-    ...["version", "scheme", "format", "bump", "notes", "branches", "checklist", "ci", "deploy", "health", "remind"],
+    ...["version", "scheme", "format", "bump", "notes", "language", "branches", "checklist"],
+    ...["ci", "deploy", "health", "remind"],
     ...Object.keys(SWITCHES)
   ]);
   if (raw.version !== 1) problems.push("`version`: 1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
@@ -34372,6 +34377,10 @@ function parseConfig(text) {
   }
   const notes = raw.notes ?? "scope";
   if (!NOTES.includes(notes)) problems.push(`\`notes\`: ${NOTES.join(", ")} \uC911 \uD558\uB098\uC5EC\uC57C \uD569\uB2C8\uB2E4.`);
+  const language = raw.language ?? "ko";
+  if (!LANGUAGES.includes(language)) {
+    problems.push(`\`language\`: ${LANGUAGES.join(", ")} \uC911 \uD558\uB098\uC5EC\uC57C \uD569\uB2C8\uB2E4.`);
+  }
   const format = raw.format ?? "YYYYMMDD.N";
   if (raw.scheme === "semver" && raw.format !== void 0) {
     problems.push("`format`: calver\uC5D0\uC11C\uB9CC \uC4F8 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
@@ -34485,27 +34494,29 @@ function parseConfig(text) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { ...switches, notes, branches, checklist, ci, deploy, health, remind: remind2 };
+  const common = { ...switches, notes, language, branches, checklist, ci, deploy, health, remind: remind2 };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
 // src/discord.ts
 var MAX_LENGTH = 1900;
-var RESULTS = { success: "\u2705 \uBC30\uD3EC \uC131\uACF5", cancelled: "\u26AA \uBC30\uD3EC \uCDE8\uC18C" };
-var deployMessage = (repo, version, run2) => `${RESULTS[run2.conclusion] ?? "\u274C \uBC30\uD3EC \uC2E4\uD328"} **${repo}** \`${version}\` (${run2.name})
+var targetName = (repo, version) => `**${repo}**${version ? ` \`${version}\`` : ""}`;
+function deployMessage(repo, version, run2, { discord: t }) {
+  const results = { success: t.deployed, cancelled: t.deployCancelled };
+  const title = results[run2.conclusion] ?? t.deployFailed;
+  return `${title(`${targetName(repo, version)} (${run2.name})`)}
 ${run2.html_url}`;
-function unhealthyMessage(repo, version, runUrl2, { newer, pullUrl }) {
-  const title = `\u{1F6A8} **${repo}** \`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778 \uC2E4\uD328`;
-  if (newer) {
-    return `${title}
-\uB354 \uB192\uC740 \uBC84\uC804 \`${newer}\`\uC774(\uAC00) \uC788\uC5B4 \uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC5B4\uB290 \uBC84\uC804\uC758 \uBB38\uC81C\uC778\uC9C0 \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694.
+}
+function unhealthyMessage(repo, version, runUrl2, { newer, pullUrl }, { discord: t }) {
+  const title = t.unhealthy(targetName(repo, version));
+  if (newer) return `${title}
+${t.newer(newer)}
 ${runUrl2}`;
-  }
   if (pullUrl) return `${title}
-\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uD655\uC778\uD558\uC138\uC694.
+${t.reverted}
 ${pullUrl}`;
   return `${title}
-\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC9C1\uC811 \uB418\uB3CC\uB824\uC57C \uD569\uB2C8\uB2E4.
+${t.notReverted}
 ${runUrl2}`;
 }
 async function notify(webhook, content2) {
@@ -34689,7 +34700,7 @@ function columnOf(definition) {
     hasDefault: /(?<! SET) (?:DEFAULT|AUTO_INCREMENT|GENERATED|AS|(?:BIG|SMALL)?SERIAL) /.test(text)
   };
 }
-function riskyChanges(files) {
+function riskyChanges(files, t) {
   let found = [];
   const created = /* @__PURE__ */ new Set();
   const added = /* @__PURE__ */ new Map();
@@ -34697,7 +34708,7 @@ function riskyChanges(files) {
     const report = (reason) => found.push({ path, reason });
     const renameTable = (from, to) => {
       if (created.has(from)) created.add(to);
-      else report("\uD14C\uC774\uBE14 \uC774\uB984 \uBCC0\uACBD");
+      else report(t.tableRenamed);
     };
     const alter = (table, action) => {
       const key = (column = "") => `${table}.${nameOf(column)}`;
@@ -34707,7 +34718,7 @@ function riskyChanges(files) {
       };
       const renameColumn = (from, to) => {
         const old = added.get(key(from));
-        if (!old) return report("\uCEEC\uB7FC \uC774\uB984 \uBCC0\uACBD");
+        if (!old) return report(t.columnRenamed);
         added.delete(key(from));
         added.set(key(to), old);
       };
@@ -34719,7 +34730,7 @@ function riskyChanges(files) {
           if (column && definition) added.set(key(column), { path, ...columnOf(definition) });
         }
       } else if (match = DROP.exec(action)) {
-        if (!added.delete(key(match[1]))) report("\uCEEC\uB7FC \uC0AD\uC81C");
+        if (!added.delete(key(match[1]))) report(t.columnDropped);
       } else if (match = RENAME_COLUMN.exec(action)) {
         renameColumn(match[1], match[2]);
       } else if (match = RENAME_TO.exec(action)) {
@@ -34741,7 +34752,7 @@ function riskyChanges(files) {
         found = found.filter(({ ifExists }) => ifExists !== table);
       } else if (match = DROP_TABLE.exec(statement)) {
         for (const table of splitItems(match[2] ?? "").map(nameOf)) {
-          if (!created.has(table)) found.push({ path, reason: "\uD14C\uC774\uBE14 \uC0AD\uC81C", ...match[1] && { ifExists: table } });
+          if (!created.has(table)) found.push({ path, reason: t.tableDropped, ...match[1] && { ifExists: table } });
         }
       } else if (match = RENAME_TABLE.exec(statement)) {
         for (const item of splitItems(match[1] ?? "")) {
@@ -34757,7 +34768,7 @@ function riskyChanges(files) {
     }
   }
   for (const { path, isNotNull, hasDefault } of added.values()) {
-    if (isNotNull && !hasDefault) found.push({ path, reason: "\uAE30\uBCF8\uAC12 \uC5C6\uB294 `NOT NULL` \uCEEC\uB7FC \uCD94\uAC00" });
+    if (isNotNull && !hasDefault) found.push({ path, reason: t.notNullAdded });
   }
   const reasons = /* @__PURE__ */ new Map();
   for (const { path } of files) {
@@ -34780,37 +34791,31 @@ function code(path) {
   return `\`${letters.length > MAX_PATH ? `\u2026${letters.slice(-MAX_PATH).join("")}` : letters.join("")}\``;
 }
 var linesOf = (sql) => sql.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n$/, "");
-function changedLine({ before, after }) {
+function changedLine({ before, after }, t) {
   if (!before || !isVersioned(before.path)) return void 0;
   const isRenamed = after && (0, import_posix.basename)(before.path) !== (0, import_posix.basename)(after.path);
-  if (!after || !isRenamed && !isMigration(after.path)) return `${code(before.path)}: \uC0AD\uC81C`;
+  if (!after || !isRenamed && !isMigration(after.path)) return `${code(before.path)}: ${t.deleted}`;
   if (!isRenamed && linesOf(before.sql) === linesOf(after.sql)) return void 0;
   const paths = before.path === after.path ? [before.path] : [before.path, after.path];
-  return `${paths.map(code).join(" \u2192 ")}: ${isRenamed ? "\uC774\uB984 \uBCC0\uACBD" : "\uC218\uC815"}`;
+  return `${paths.map(code).join(" \u2192 ")}: ${isRenamed ? t.renamed : t.modified}`;
 }
-function checkMigrations(changes) {
+function checkMigrations(changes, { migration: t }) {
   const added = changes.filter(({ before }) => !before || !isMigration(before.path)).flatMap(({ after }) => after && isMigration(after.path) ? [after] : []).sort((a, b) => (0, import_posix.basename)(a.path).localeCompare((0, import_posix.basename)(b.path), "en", { numeric: true }));
   return {
-    changed: changes.map(changedLine).filter((line) => line !== void 0),
-    risky: [...riskyChanges(added)].map(([path, reasons]) => `${code(path)}: ${[...reasons].join(", ")}`)
+    changed: changes.map((change) => changedLine(change, t)).filter((line) => line !== void 0),
+    risky: [...riskyChanges(added, t)].map(([path, reasons]) => `${code(path)}: ${[...reasons].join(", ")}`)
   };
 }
-var list = (title, lines2) => lines2.length === 0 ? [] : [
+var list = (title, lines2, t) => lines2.length === 0 ? [] : [
   [
     title,
     ...lines2.slice(0, MAX_FILES).map((line) => `  - ${line}`),
-    ...lines2.length > MAX_FILES ? [`  - \uC678 ${lines2.length - MAX_FILES}\uAC1C`] : []
+    ...lines2.length > MAX_FILES ? [`  - ${t.more(lines2.length - MAX_FILES)}`] : []
   ].join("\n")
 ];
-var migrationWarnings = ({ changed, risky }) => [
-  ...list(
-    `\uC774\uBBF8 \uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uD30C\uC77C ${changed.length}\uAC1C\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. Flyway \uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC11C\uBC84\uAC00 \uC2DC\uC791\uB418\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC6D0\uB798\uB300\uB85C \uB418\uB3CC\uB9AC\uACE0 \uC0C8 \uD30C\uC77C\uC744 \uCD94\uAC00\uD558\uC138\uC694.`,
-    changed
-  ),
-  ...list(
-    `\uC0C8 \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uD30C\uC77C ${risky.length}\uAC1C\uC5D0 \uC774\uC804 \uBC84\uC804\uACFC \uB9DE\uC9C0 \uC54A\uB294 \uBCC0\uACBD\uC774 \uC788\uC2B5\uB2C8\uB2E4. \uBC30\uD3EC\uD55C \uB4A4 \uC774\uC804 \uBC84\uC804\uC73C\uB85C \uB418\uB3CC\uB9AC\uBA74 \uC774\uC804 \uCF54\uB4DC\uAC00 \uC624\uB958\uB97C \uB0BC \uC218 \uC788\uC2B5\uB2C8\uB2E4.`,
-    risky
-  )
+var migrationWarnings = ({ changed, risky }, t) => [
+  ...list(t.migration.changed(changed.length), changed, t),
+  ...list(t.migration.risky(risky.length), risky, t)
 ];
 
 // src/commits.ts
@@ -34833,13 +34838,11 @@ function parseChanges({ subject, body, isMerge }) {
 
 // src/notes.ts
 var TYPE_TITLES = [
-  ["\uC0C8 \uAE30\uB2A5", ["feat", "add"]],
-  ["\uAC1C\uC120", ["update"]],
-  ["\uBC84\uADF8 \uC218\uC815", ["fix"]],
-  ["\uB0B4\uBD80 \uAC1C\uC120", ["refactor", "perf"]]
+  ["features", ["feat", "add"]],
+  ["improvements", ["update"]],
+  ["fixes", ["fix"]],
+  ["internal", ["refactor", "perf"]]
 ];
-var BREAKING = "\uD638\uD658\uC131\uC774 \uAE68\uC9C0\uB294 \uBCC0\uACBD";
-var OTHERS = "\uAE30\uD0C0";
 var MAX_LENGTH2 = 5e4;
 function pullsInRange(pulls, commits, branches) {
   const shas = new Set(commits.map(({ sha }) => sha));
@@ -34853,61 +34856,58 @@ ${groups.get(title)?.join("\n")}`).join("\n\n");
 function push(groups, title, line) {
   groups.set(title, [...groups.get(title) ?? [], line]);
 }
-function byScope(pulls) {
+function byScope(pulls, { others }) {
   const groups = /* @__PURE__ */ new Map();
   for (const { title, number } of pulls) {
     const [, scope, description = title] = /^\[([^\]]+)\]\s*(\S.*)$/.exec(title) ?? [];
-    const name = scope?.split(",").map((part) => part.trim()).join(", ") ?? OTHERS;
+    const name = scope?.split(",").map((part) => part.trim()).join(", ") ?? others;
     push(groups, name, `- ${muteMentions(description)} (#${number})`);
   }
-  return sections(groups, [...[...groups.keys()].filter((name) => name !== OTHERS), OTHERS]);
+  return sections(groups, [...[...groups.keys()].filter((name) => name !== others), others]);
 }
-function byType(commits) {
+function byType(commits, t) {
+  const titles = TYPE_TITLES.map(([title, types]) => ({ title: t[title], types }));
   const groups = /* @__PURE__ */ new Map();
   for (const { type, scope, description, breaking } of commits.toReversed().flatMap(parseChanges)) {
-    const title = breaking ? BREAKING : TYPE_TITLES.find(([, types]) => types.includes(type))?.[0] ?? OTHERS;
+    const title = breaking ? t.breaking : titles.find(({ types }) => types.includes(type))?.title ?? t.others;
     push(groups, title, `- ${scope ? `${scope}: ` : ""}${muteMentions(description)}`);
   }
-  return sections(groups, [BREAKING, ...TYPE_TITLES.map(([title]) => title), OTHERS]);
+  return sections(groups, [t.breaking, ...titles.map(({ title }) => title), t.others]);
 }
-function summary2(pulls) {
-  const [first, last] = [pulls[0]?.number, pulls.at(-1)?.number];
-  const range = first === last ? `#${first}` : `#${first} ~ #${last}`;
-  return `${range} \uC758 \uBCC0\uACBD\uC0AC\uD56D\uC744 \uAE30\uBCF8 \uBE0C\uB79C\uCE58\uC5D0 \uBCD1\uD569\uD569\uB2C8\uB2E4.`;
-}
-function content(style, pulls, commits) {
-  if (style === "type") return byType(commits);
-  if (pulls.length === 0) {
+function content(style, pulls, commits, t) {
+  if (style === "type") return byType(commits, t);
+  const [first, last] = [pulls[0], pulls.at(-1)];
+  if (!first || !last) {
     return commits.toReversed().filter(({ isMerge }) => !isMerge).map(({ subject }) => `- ${muteMentions(subject)}`).join("\n");
   }
-  if (style === "scope") return byScope(pulls);
-  if (style === "summary") return summary2(pulls);
+  if (style === "scope") return byScope(pulls, t);
+  if (style === "summary") return t.summary(first.number, last.number);
   return pulls.map(({ title, number, author }) => `- ${muteMentions(title)} (#${number}) @${author}`).join("\n");
 }
-function renderNotes(input) {
+function renderNotes(input, { notes: t }) {
   const notes = [
     input.risk,
     input.warnings.map((note) => `- \u26A0\uFE0F ${note}`).join("\n"),
-    content(input.style, input.pulls, input.commits) || "\uBCC0\uACBD \uB0B4\uC5ED\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
-    input.compareUrl && `[\uC774\uC804 \uBC84\uC804\uACFC \uBE44\uAD50](${input.compareUrl})`
+    content(input.style, input.pulls, input.commits, t) || t.empty,
+    input.compareUrl && `[${t.compare}](${input.compareUrl})`
   ].filter(Boolean).join("\n\n");
   return notes.length <= MAX_LENGTH2 ? notes : `${notes.slice(0, MAX_LENGTH2)}
 
-(\uAE38\uC5B4\uC11C \uC904\uC600\uC2B5\uB2C8\uB2E4)`;
+${t.shortened}`;
 }
 
 // src/checklist.ts
 var MAX_COMMITS = 10;
 var findWarnings = (checklist, files) => checklist.filter(({ paths }) => files.some((file) => paths.some((pattern) => (0, import_node_path.matchesGlob)(file, pattern)))).map(({ note }) => note);
 var countedWarnings = (checklist, files, hasMigrationWarning) => findWarnings(checklist, hasMigrationWarning ? files.filter((file) => !isMigration(file)) : files);
-function missingWarning(commits, { from, to }) {
+function missingWarning(commits, { from, to }, t) {
   if (commits.length === 0) return [];
   const rest = commits.length - MAX_COMMITS;
   return [
     [
-      `\`${from}\`\uC5D0 \uC5C6\uB294 \`${to}\` \uCEE4\uBC0B\uC774 ${commits.length}\uAC1C \uC788\uC2B5\uB2C8\uB2E4. \`${to}\`\uC744(\uB97C) \`${from}\`\uC5D0 \uBA38\uC9C0\uD558\uC138\uC694.`,
+      t.missingCommits(from, to, commits.length),
       ...commits.slice(0, MAX_COMMITS).map(({ sha, subject }) => `  - ${sha.slice(0, 7)} ${muteMentions(subject)}`),
-      ...rest > 0 ? [`  - \uC678 ${rest}\uAC1C`] : []
+      ...rest > 0 ? [`  - ${t.more(rest)}`] : []
     ].join("\n")
   ];
 }
@@ -34974,22 +34974,22 @@ ${block}`;
 // src/risk.ts
 var LARGE_COMMITS = 50;
 var LARGE_FILES = 100;
-function riskLine(input) {
+function riskLine(input, { risk: t }) {
   const isBreaking = input.commits.flatMap(parseChanges).some(({ breaking }) => breaking);
   const count = input.commits.filter(({ isMerge }) => !isMerge).length;
   const isLarge = count >= LARGE_COMMITS || input.fileCount >= LARGE_FILES;
   const reasons = [
-    ...isBreaking ? [BREAKING] : [],
-    ...input.hasMissing ? ["\uBE60\uC9C4 \uAE34\uAE09 \uC218\uC815"] : [],
+    ...isBreaking ? [t.breaking] : [],
+    ...input.hasMissing ? [t.missing] : [],
     ...input.checks?.reasons ?? [],
-    ...input.hasChangedMigration ? ["\uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uBCC0\uACBD"] : [],
-    ...input.hasRiskyMigration ? ["\uC774\uC804 \uBC84\uC804\uACFC \uB9DE\uC9C0 \uC54A\uB294 \uB9C8\uC774\uADF8\uB808\uC774\uC158"] : [],
+    ...input.hasChangedMigration ? [t.changedMigration] : [],
+    ...input.hasRiskyMigration ? [t.riskyMigration] : [],
     ...input.checklist.map((note) => note.trim().replace(/\s+/g, " ")),
-    ...isLarge ? [`\uD070 \uBCC0\uACBD(\uCEE4\uBC0B ${count}\uAC1C, \uD30C\uC77C ${input.fileCount}\uAC1C)`] : []
+    ...isLarge ? [t.large(count, input.fileCount)] : []
   ];
-  if (reasons.length === 0) return "\u{1F7E2} **\uD2B9\uC774 \uC0AC\uD56D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4**: \uC810\uAC80\uD55C \uD56D\uBAA9\uC5D0 \uD574\uB2F9\uD558\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4";
+  if (reasons.length === 0) return t.none;
   const isHigh = isBreaking || input.hasMissing || input.checks?.hasFailed || input.hasChangedMigration || reasons.length > 1;
-  return `${isHigh ? "\u{1F534} **\uC8FC\uC758\uD574\uC11C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**" : "\u{1F7E1} **\uD655\uC778\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**"}: ${reasons.join(", ")}`;
+  return `${isHigh ? t.high : t.low}: ${reasons.join(", ")}`;
 }
 
 // src/scheme.ts
@@ -35013,24 +35013,200 @@ function semver(bump) {
   };
 }
 
+// src/texts.ts
+var ko = {
+  notes: {
+    breaking: "\uD638\uD658\uC131\uC774 \uAE68\uC9C0\uB294 \uBCC0\uACBD",
+    features: "\uC0C8 \uAE30\uB2A5",
+    improvements: "\uAC1C\uC120",
+    fixes: "\uBC84\uADF8 \uC218\uC815",
+    internal: "\uB0B4\uBD80 \uAC1C\uC120",
+    others: "\uAE30\uD0C0",
+    summary: (first, last) => `${first === last ? `#${first}` : `#${first} ~ #${last}`} \uC758 \uBCC0\uACBD\uC0AC\uD56D\uC744 \uAE30\uBCF8 \uBE0C\uB79C\uCE58\uC5D0 \uBCD1\uD569\uD569\uB2C8\uB2E4.`,
+    empty: "\uBCC0\uACBD \uB0B4\uC5ED\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
+    compare: "\uC774\uC804 \uBC84\uC804\uACFC \uBE44\uAD50",
+    shortened: "(\uAE38\uC5B4\uC11C \uC904\uC600\uC2B5\uB2C8\uB2E4)",
+    first: "\uCCAB \uB9B4\uB9AC\uC2A4\uC785\uB2C8\uB2E4."
+  },
+  /** 10개까지만 보여주고 남은 수. */
+  more: (count) => `\uC678 ${count}\uAC1C`,
+  risk: {
+    none: "\u{1F7E2} **\uD2B9\uC774 \uC0AC\uD56D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4**: \uC810\uAC80\uD55C \uD56D\uBAA9\uC5D0 \uD574\uB2F9\uD558\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4",
+    low: "\u{1F7E1} **\uD655\uC778\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**",
+    high: "\u{1F534} **\uC8FC\uC758\uD574\uC11C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**",
+    breaking: "\uD638\uD658\uC131\uC774 \uAE68\uC9C0\uB294 \uBCC0\uACBD",
+    missing: "\uBE60\uC9C4 \uAE34\uAE09 \uC218\uC815",
+    changedMigration: "\uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uBCC0\uACBD",
+    riskyMigration: "\uC774\uC804 \uBC84\uC804\uACFC \uB9DE\uC9C0 \uC54A\uB294 \uB9C8\uC774\uADF8\uB808\uC774\uC158",
+    large: (commits, files) => `\uD070 \uBCC0\uACBD(\uCEE4\uBC0B ${commits}\uAC1C, \uD30C\uC77C ${files}\uAC1C)`
+  },
+  checks: {
+    none: "\uD14C\uC2A4\uD2B8\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B(\uCCB4\uD06C \uC5C6\uC74C)",
+    failed: (names, _count) => `\uC2E4\uD328\uD55C \uCCB4\uD06C(${names})`,
+    running: (names, _count) => `\uC544\uC9C1 \uB05D\uB098\uC9C0 \uC54A\uC740 \uCCB4\uD06C(${names})`,
+    stopped: (names, _count) => `\uC911\uB2E8\uB41C \uCCB4\uD06C(${names})`,
+    unread: "\uCCB4\uD06C \uACB0\uACFC\uB97C \uC77D\uC9C0 \uBABB\uD568"
+  },
+  missingCommits: (from, to, count) => `\`${from}\`\uC5D0 \uC5C6\uB294 \`${to}\` \uCEE4\uBC0B\uC774 ${count}\uAC1C \uC788\uC2B5\uB2C8\uB2E4. \`${to}\`\uC744(\uB97C) \`${from}\`\uC5D0 \uBA38\uC9C0\uD558\uC138\uC694.`,
+  migration: {
+    changed: (count) => `\uC774\uBBF8 \uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uD30C\uC77C ${count}\uAC1C\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. Flyway \uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC11C\uBC84\uAC00 \uC2DC\uC791\uB418\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC6D0\uB798\uB300\uB85C \uB418\uB3CC\uB9AC\uACE0 \uC0C8 \uD30C\uC77C\uC744 \uCD94\uAC00\uD558\uC138\uC694.`,
+    risky: (count) => `\uC0C8 \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uD30C\uC77C ${count}\uAC1C\uC5D0 \uC774\uC804 \uBC84\uC804\uACFC \uB9DE\uC9C0 \uC54A\uB294 \uBCC0\uACBD\uC774 \uC788\uC2B5\uB2C8\uB2E4. \uBC30\uD3EC\uD55C \uB4A4 \uC774\uC804 \uBC84\uC804\uC73C\uB85C \uB418\uB3CC\uB9AC\uBA74 \uC774\uC804 \uCF54\uB4DC\uAC00 \uC624\uB958\uB97C \uB0BC \uC218 \uC788\uC2B5\uB2C8\uB2E4.`,
+    deleted: "\uC0AD\uC81C",
+    renamed: "\uC774\uB984 \uBCC0\uACBD",
+    modified: "\uC218\uC815",
+    tableRenamed: "\uD14C\uC774\uBE14 \uC774\uB984 \uBCC0\uACBD",
+    tableDropped: "\uD14C\uC774\uBE14 \uC0AD\uC81C",
+    columnRenamed: "\uCEEC\uB7FC \uC774\uB984 \uBCC0\uACBD",
+    columnDropped: "\uCEEC\uB7FC \uC0AD\uC81C",
+    notNullAdded: "\uAE30\uBCF8\uAC12 \uC5C6\uB294 `NOT NULL` \uCEEC\uB7FC \uCD94\uAC00"
+  },
+  pull: {
+    title: (from, to) => `${from} \u2192 ${to} \uB9B4\uB9AC\uC2A4`,
+    comment: (version, url) => `\uC774 PR\uC740 [${version}](${url}) \uB9B4\uB9AC\uC2A4\uC5D0 \uD3EC\uD568\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`
+  },
+  revert: {
+    title: (version) => `[global] ${version} \uB418\uB3CC\uB9AC\uAE30`,
+    reason: (version) => `\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778\uC5D0 \uC2E4\uD328\uD574 \uC774 \uB9B4\uB9AC\uC2A4\uB97C \uB418\uB3CC\uB9AC\uB294 PR\uC785\uB2C8\uB2E4. \uC790\uB3D9\uC73C\uB85C \uBA38\uC9C0\uD558\uAC70\uB098 \uBC30\uD3EC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+    database: "DB\uB294 \uB418\uB3CC\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774\uC804 \uCF54\uB4DC\uAC00 \uC9C0\uAE08 DB\uC640 \uB9DE\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.",
+    afterMerge: "\uBA38\uC9C0\uD55C \uB4A4",
+    noVersion: (to) => `\uC774 PR\uC744 \uBA38\uC9C0\uD574\uB3C4 \uC0C8 \uBC84\uC804\uC740 \uC0DD\uAE30\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uBC84\uC804\uC774 \uD544\uC694\uD558\uBA74 Actions\uC5D0\uC11C \`${to}\`\uC744(\uB97C) \uACE8\uB77C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694.`,
+    restore: (from, to) => `\`${from}\`\uC744(\uB97C) \uB2E4\uC2DC \uBA38\uC9C0\uD574\uB3C4 \uB418\uB3CC\uB9B0 \uBCC0\uACBD\uC740 \uB3CC\uC544\uC624\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uACE0\uCE5C \uB4A4 \`${to}\`\uC744(\uB97C) \`${from}\`\uC5D0 \uBA38\uC9C0\uD558\uACE0, \`${from}\`\uC5D0\uC11C \uC774 \uB418\uB3CC\uB9AC\uAE30\uB97C \uB2E4\uC2DC \uB418\uB3CC\uB9AC\uC138\uC694.`
+  },
+  /** `target` 은 레포 이름이고, 배포처럼 버전이 있으면 버전까지다. */
+  discord: {
+    released: (target) => `\u{1F680} ${target} \uB9B4\uB9AC\uC2A4`,
+    opened: (target) => `\u{1F4E6} ${target} \uB9B4\uB9AC\uC2A4 PR\uC774 \uC5F4\uB838\uC2B5\uB2C8\uB2E4`,
+    releaseFailed: (target) => `\u274C ${target} \uB9B4\uB9AC\uC2A4 \uC2E4\uD328`,
+    openFailed: (target) => `\u274C ${target} \uB9B4\uB9AC\uC2A4 PR \uC5F4\uAE30 \uC2E4\uD328`,
+    remindFailed: (target) => `\u274C ${target} \uB9B4\uB9AC\uC2A4 \uBC00\uB9BC \uD655\uC778 \uC2E4\uD328`,
+    deployed: (target) => `\u2705 \uBC30\uD3EC \uC131\uACF5 ${target}`,
+    deployCancelled: (target) => `\u26AA \uBC30\uD3EC \uCDE8\uC18C ${target}`,
+    deployFailed: (target) => `\u274C \uBC30\uD3EC \uC2E4\uD328 ${target}`,
+    unhealthy: (target) => `\u{1F6A8} ${target} \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778 \uC2E4\uD328`,
+    newer: (version) => `\uB354 \uB192\uC740 \uBC84\uC804 \`${version}\`\uC774(\uAC00) \uC788\uC5B4 \uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC5B4\uB290 \uBC84\uC804\uC758 \uBB38\uC81C\uC778\uC9C0 \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694.`,
+    reverted: "\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uD655\uC778\uD558\uC138\uC694.",
+    notReverted: "\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC9C1\uC811 \uB418\uB3CC\uB824\uC57C \uD569\uB2C8\uB2E4.",
+    pulls: (count) => `PR\uC774 ${count}\uAC1C`,
+    commits: (count) => `\uCEE4\uBC0B\uC774 ${count}\uAC1C`,
+    remind: (target, waiting, days) => `\u23F0 ${target} \uB9B4\uB9AC\uC2A4\uB97C \uAE30\uB2E4\uB9AC\uB294 ${waiting} \uC788\uC2B5\uB2C8\uB2E4. \uAC00\uC7A5 \uC624\uB798\uB41C \uBCC0\uACBD\uC740 ${days}\uC77C \uC804\uC785\uB2C8\uB2E4.`
+  },
+  /** Discord 실패 알림에 그대로 들어가는 오류. */
+  errors: {
+    shallow: "\uCEE4\uBC0B \uC774\uB825\uC774 \uBAA8\uB450 \uD544\uC694\uD569\uB2C8\uB2E4. actions/checkout\uC5D0 `fetch-depth: 0`\uC744 \uB123\uC73C\uC138\uC694.",
+    noChanges: "\uB9B4\uB9AC\uC2A4\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
+    noFrom: "\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \uC124\uC815\uC5D0 `branches.from`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.",
+    released: (existing, requested) => `\uC774 \uCEE4\uBC0B\uC740 \uC774\uBBF8 \`${existing}\`(\uC73C)\uB85C \uB9B4\uB9AC\uC2A4\uB418\uC5B4 \`${requested}\`(\uC73C)\uB85C \uB2E4\uC2DC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.`,
+    titleFormat: (title) => `PR \uC81C\uBAA9 \`${title}\`\uC774(\uAC00) \uC774 \uB808\uD3EC\uC758 \uBC84\uC804 \uD615\uC2DD\uACFC \uB2E4\uB985\uB2C8\uB2E4. \uACE0\uCE58\uAC70\uB098, \uC790\uB3D9 \uACC4\uC0B0\uC744 \uC4F0\uB824\uBA74 \uBC84\uC804\uC774 \uC544\uB2CC \uC81C\uBAA9\uC73C\uB85C \uBC14\uAFB8\uC138\uC694.`,
+    versionFormat: (version) => `\uC9C0\uC815\uD55C \uBC84\uC804 \`${version}\`\uC774(\uAC00) \uC774 \uB808\uD3EC\uC758 \uBC84\uC804 \uD615\uC2DD\uACFC \uB2E4\uB985\uB2C8\uB2E4.`,
+    tooLow: (version, current) => `\`${version}\`\uC740(\uB294) \uD604\uC7AC \uBC84\uC804 \`${current}\`\uBCF4\uB2E4 \uB192\uC544\uC57C \uD569\uB2C8\uB2E4. \uB354 \uB192\uC740 \uBC84\uC804\uC744 \uC9C1\uC811 \uC9C0\uC815\uD558\uC138\uC694.`
+  }
+};
+var plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+var checks = (state) => (names, count) => `${state} check${count === 1 ? "" : "s"} (${names})`;
+var en = {
+  notes: {
+    breaking: "Breaking changes",
+    features: "New features",
+    improvements: "Improvements",
+    fixes: "Bug fixes",
+    internal: "Internal improvements",
+    others: "Other",
+    summary: (first, last) => `Merges the changes from ${first === last ? `#${first}` : `#${first} to #${last}`} into the default branch.`,
+    empty: "No changes were found.",
+    compare: "Compare with the previous version",
+    shortened: "(Shortened because the notes were too long)",
+    first: "This is the first release."
+  },
+  more: (count) => `and ${count} more`,
+  risk: {
+    none: "\u{1F7E2} **Nothing unusual found**: no changes matched the items that were checked",
+    low: "\u{1F7E1} **Check before you release**",
+    high: "\u{1F534} **Release with caution**",
+    breaking: "breaking changes",
+    missing: "hotfixes not merged back",
+    changedMigration: "already deployed migration changed",
+    riskyMigration: "migration not compatible with the previous version",
+    large: (commits, files) => `large change (${plural(commits, "commit")}, ${plural(files, "file")})`
+  },
+  checks: {
+    none: "untested commit (no checks)",
+    failed: checks("failed"),
+    running: checks("unfinished"),
+    stopped: checks("interrupted"),
+    unread: "check results could not be read"
+  },
+  missingCommits: (from, to, count) => `\`${to}\` has ${plural(count, "commit")} that ${count === 1 ? "is" : "are"} not in \`${from}\`. Merge \`${to}\` into \`${from}\`.`,
+  migration: {
+    changed: (count) => `${plural(count, "already deployed migration file")} ${count === 1 ? "was" : "were"} changed. Flyway validation may fail and the server may not start. Undo the change and add a new migration file instead.`,
+    risky: (count) => `${plural(count, "new migration file")} ${count === 1 ? "has" : "have"} changes that are not compatible with the previous version. If you deploy and then roll back, the previous code may fail.`,
+    deleted: "deleted",
+    renamed: "renamed",
+    modified: "modified",
+    tableRenamed: "table renamed",
+    tableDropped: "table dropped",
+    columnRenamed: "column renamed",
+    columnDropped: "column dropped",
+    notNullAdded: "`NOT NULL` column added without a default"
+  },
+  pull: {
+    title: (from, to) => `Release ${from} \u2192 ${to}`,
+    comment: (version, url) => `This PR was included in release [${version}](${url}).`
+  },
+  revert: {
+    title: (version) => `[global] Revert ${version}`,
+    reason: (version) => `This PR reverts release \`${version}\` because the health check failed after deployment. It is not merged or deployed automatically.`,
+    database: "The DB is not reverted. Check that the previous code works with the current DB.",
+    afterMerge: "After you merge",
+    noVersion: (to) => `Merging this PR does not create a new version. If you need one, run the release from Actions on \`${to}\`.`,
+    restore: (from, to) => `Merging \`${from}\` again does not bring the reverted changes back. After you fix the problem, merge \`${to}\` into \`${from}\`, then revert this revert on \`${from}\`.`
+  },
+  discord: {
+    released: (target) => `\u{1F680} Released: ${target}`,
+    opened: (target) => `\u{1F4E6} Release PR opened: ${target}`,
+    releaseFailed: (target) => `\u274C Release failed: ${target}`,
+    openFailed: (target) => `\u274C Could not open the release PR: ${target}`,
+    remindFailed: (target) => `\u274C Could not check for an overdue release: ${target}`,
+    deployed: (target) => `\u2705 Deployment succeeded: ${target}`,
+    deployCancelled: (target) => `\u26AA Deployment cancelled: ${target}`,
+    deployFailed: (target) => `\u274C Deployment failed: ${target}`,
+    unhealthy: (target) => `\u{1F6A8} Health check failed after deployment: ${target}`,
+    newer: (version) => `A higher version (\`${version}\`) exists, so no revert PR was opened. Check which version has the problem.`,
+    reverted: "Review the revert PR.",
+    notReverted: "Could not open a revert PR. You must revert the release yourself.",
+    pulls: (count) => plural(count, "PR"),
+    commits: (count) => plural(count, "commit"),
+    remind: (target, waiting, days) => `\u23F0 ${target} has ${waiting} waiting to be released. The oldest change is ${plural(days, "day")} old.`
+  },
+  errors: {
+    shallow: "The full commit history is required. Add `fetch-depth: 0` to actions/checkout.",
+    noChanges: "There are no changes to release.",
+    noFrom: "To open a release PR, set `branches.from` in the config file.",
+    released: (existing, requested) => `This commit is already released as \`${existing}\` and cannot be released again as \`${requested}\`.`,
+    titleFormat: (title) => `The PR title \`${title}\` does not match the version format of this repository. Fix it, or change it to a title that is not a version to calculate the version automatically.`,
+    versionFormat: (version) => `The requested version \`${version}\` does not match the version format of this repository.`,
+    tooLow: (version, current) => `\`${version}\` must be higher than the current version \`${current}\`. Specify a higher version.`
+  }
+};
+var TEXTS = { ko, en };
+
 // src/version.ts
-function versionFromTitle(scheme, title, botVersion) {
+function versionFromTitle(scheme, title, { errors: t }, botVersion) {
   const text = title.trim();
   if (scheme.isVersion(text)) return text === botVersion ? void 0 : text;
   if (/^v\d\S*$/.test(text)) {
-    throw new Error(`PR \uC81C\uBAA9 \`${text}\`\uC774(\uAC00) \uC774 \uB808\uD3EC\uC758 \uBC84\uC804 \uD615\uC2DD\uACFC \uB2E4\uB985\uB2C8\uB2E4. \uACE0\uCE58\uAC70\uB098, \uC790\uB3D9 \uACC4\uC0B0\uC744 \uC4F0\uB824\uBA74 \uBC84\uC804\uC774 \uC544\uB2CC \uC81C\uBAA9\uC73C\uB85C \uBC14\uAFB8\uC138\uC694.`);
+    throw new Error(t.titleFormat(text));
   }
   return void 0;
 }
-function nextVersion(input) {
+function nextVersion(input, { errors: t }) {
   const { scheme, tags, commits, now, requested } = input;
   const current = latestTag(scheme, tags);
   if (requested !== void 0 && !scheme.isVersion(requested)) {
-    throw new Error(`\uC9C0\uC815\uD55C \uBC84\uC804 \`${requested}\`\uC774(\uAC00) \uC774 \uB808\uD3EC\uC758 \uBC84\uC804 \uD615\uC2DD\uACFC \uB2E4\uB985\uB2C8\uB2E4.`);
+    throw new Error(t.versionFormat(requested));
   }
   const version = requested ?? scheme.next({ ...current && { current }, tags, commits, now });
   if (current !== void 0 && scheme.compare(version, current) <= 0) {
-    throw new Error(`\`${version}\`\uC740(\uB294) \uD604\uC7AC \uBC84\uC804 \`${current}\`\uBCF4\uB2E4 \uB192\uC544\uC57C \uD569\uB2C8\uB2E4. \uB354 \uB192\uC740 \uBC84\uC804\uC744 \uC9C1\uC811 \uC9C0\uC815\uD558\uC138\uC694.`);
+    throw new Error(t.tooLow(version, current));
   }
   return version;
 }
@@ -35039,7 +35215,7 @@ function nextVersion(input) {
 var schemeOf = (config) => config.scheme === "calver" ? calver(config.format) : semver(config.bump);
 async function changesBetween({ octokit, config, branches }, from, to) {
   const commits = commitsBetween(from, to);
-  if (commits.length === 0) throw new Error("\uB9B4\uB9AC\uC2A4\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  if (commits.length === 0) throw new Error(TEXTS[config.language].errors.noChanges);
   const files = filesBetween(from, to);
   return {
     commits,
@@ -35050,13 +35226,8 @@ async function changesBetween({ octokit, config, branches }, from, to) {
 }
 function notesFor(config, changes, version, previous) {
   const { owner, repo } = context2.repo;
-  return renderNotes({
-    style: config.notes,
-    ...changes,
-    ...previous && {
-      compareUrl: `${context2.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`
-    }
-  });
+  const compareUrl = previous && `${context2.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`;
+  return renderNotes({ style: config.notes, ...changes, ...compareUrl && { compareUrl } }, TEXTS[config.language]);
 }
 async function openedPull({ octokit, branches: { from, to } }) {
   if (!from) return;
@@ -35069,9 +35240,10 @@ async function openedPull({ octokit, branches: { from, to } }) {
   return data[0];
 }
 async function openPull(target) {
-  const { octokit, branches } = target;
+  const { octokit, config, branches } = target;
   const { from, to } = branches;
-  if (!from) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4\uB824\uBA74 \uC124\uC815\uC5D0 `branches.from`\uC744 \uC801\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  const texts = TEXTS[config.language];
+  if (!from) throw new Error(texts.errors.noFrom);
   const opened = await openedPull(target);
   if (opened) {
     info(`\uC774\uBBF8 \uC5F4\uB9B0 \uB9B4\uB9AC\uC2A4 PR\uC774 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4: ${opened.html_url}`);
@@ -35085,7 +35257,7 @@ async function openPull(target) {
     ...context2.repo,
     head: from,
     base: to,
-    title: `${from} \u2192 ${to} \uB9B4\uB9AC\uC2A4`
+    title: texts.pull.title(from, to)
   });
   info(`\uB9B4\uB9AC\uC2A4 PR: ${pull.html_url}`);
   return pull.html_url;
@@ -35093,57 +35265,59 @@ async function openPull(target) {
 async function preview(target, pullNumber, merge2 = "HEAD") {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
+  const texts = TEXTS[config.language];
   const pull_number = pullNumber;
   const { data: pull } = await octokit.rest.pulls.get({ ...context2.repo, pull_number });
   if (pull.state === "closed") return info("\uC774\uBBF8 \uB2EB\uD78C PR\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
   const oldBody = pull.body ?? "";
   const botVersion = botVersionIn(oldBody);
-  const requested = versionFromTitle(scheme, pull.title, botVersion);
+  const requested = versionFromTitle(scheme, pull.title, texts, botVersion);
   const tags = listTags();
   const previous = latestTag(scheme, tags);
   const base = previous ?? `${merge2}^1`;
   const changes = await changesBetween(target, base, merge2);
-  const missing = config.hotfix ? missingWarning(commitsMissingFrom(`${merge2}^2`, `${merge2}^1`), { from: pull.head.ref, to: branches.to }) : [];
-  const migrations = checkMigrations(config.migration ? migrationChanges(base, merge2) : []);
-  const migrationNotes = migrationWarnings(migrations);
-  const currentChecks = async () => config.risk && config.checks ? readChecks(pull.head.sha) : void 0;
-  const checks = await currentChecks();
+  const missing = config.hotfix ? missingWarning(commitsMissingFrom(`${merge2}^2`, `${merge2}^1`), { from: pull.head.ref, to: branches.to }, texts) : [];
+  const migrations = checkMigrations(config.migration ? migrationChanges(base, merge2) : [], texts);
+  const migrationNotes = migrationWarnings(migrations, texts);
+  const currentChecks = async () => config.risk && config.checks ? readChecks(pull.head.sha, texts) : void 0;
+  const checks2 = await currentChecks();
   if (config.risk) {
-    changes.risk = riskLine({
-      commits: changes.commits,
-      fileCount: changes.files.length,
-      checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
-      hasMissing: missing.length > 0,
-      checks,
-      hasChangedMigration: migrations.changed.length > 0,
-      hasRiskyMigration: migrations.risky.length > 0
-    });
+    changes.risk = riskLine(
+      {
+        commits: changes.commits,
+        fileCount: changes.files.length,
+        checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
+        hasMissing: missing.length > 0,
+        checks: checks2,
+        hasChangedMigration: migrations.changed.length > 0,
+        hasRiskyMigration: migrations.risky.length > 0
+      },
+      texts
+    );
   }
   changes.warnings.unshift(...missing, ...migrationNotes);
-  const version = nextVersion({
-    scheme,
-    tags,
-    commits: changes.commits,
-    now: /* @__PURE__ */ new Date(),
-    ...requested && { requested }
-  });
+  const version = nextVersion(
+    { scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } },
+    texts
+  );
   const marker = requested ? botVersion ?? "none" : version;
   const body = writeNotes(oldBody, marker, notesFor(config, changes, version, previous));
   if (pull.title !== version || oldBody !== body) {
     await octokit.rest.pulls.update({ ...context2.repo, pull_number, title: version, body });
-    if (!(0, import_node_util.isDeepStrictEqual)(await currentChecks(), checks)) return preview(target, pullNumber, merge2);
+    if (!(0, import_node_util.isDeepStrictEqual)(await currentChecks(), checks2)) return preview(target, pullNumber, merge2);
   }
   info(`\uB2E4\uC74C \uBC84\uC804: ${version}${requested ? " (\uC9C1\uC811 \uC9C0\uC815)" : ""}, \uC774\uC804 \uBC84\uC804: ${previous ?? "\uC5C6\uC74C"}`);
 }
 async function publish(target, sha, source) {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
+  const texts = TEXTS[config.language];
   const pull = "pullNumber" in source ? (await octokit.rest.pulls.get({ ...context2.repo, pull_number: source.pullNumber })).data : void 0;
-  const requested = pull ? versionFromTitle(scheme, pull.title, botVersionIn(pull.body ?? "")) : source.requested;
+  const requested = pull ? versionFromTitle(scheme, pull.title, texts, botVersionIn(pull.body ?? "")) : source.requested;
   const tags = listTags();
   const existing = latestTag(scheme, tagsAt(sha));
   if (existing && requested && requested !== existing) {
-    throw new Error(`\uC774 \uCEE4\uBC0B\uC740 \uC774\uBBF8 \`${existing}\`(\uC73C)\uB85C \uB9B4\uB9AC\uC2A4\uB418\uC5B4 \`${requested}\`(\uC73C)\uB85C \uB2E4\uC2DC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.`);
+    throw new Error(texts.errors.released(existing, requested));
   }
   const previous = latestTag(scheme, tags, existing);
   let to = sha;
@@ -35155,8 +35329,8 @@ async function publish(target, sha, source) {
   }
   const isFirstManual = !pull && !previous;
   const changes = isFirstManual ? { commits: [], pulls: [], warnings: [], files: [] } : await changesBetween(target, previous ?? `${sha}^1`, to);
-  const version = existing ?? nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } });
-  const notes = isFirstManual ? "\uCCAB \uB9B4\uB9AC\uC2A4\uC785\uB2C8\uB2E4." : notesFor(config, changes, version, previous);
+  const version = existing ?? nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } }, texts);
+  const notes = isFirstManual ? texts.notes.first : notesFor(config, changes, version, previous);
   const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== void 0 });
   info(`\uB9B4\uB9AC\uC2A4: ${version} ${url}`);
   if (pull) {
@@ -35189,9 +35363,9 @@ var scheduledTasks = ({ open: open2, discord, remind: remind2 }) => [
   ...discord && remind2 ? ["remind"] : []
 ];
 var isDue = ({ pulls = Infinity, days = Infinity }, waiting) => waiting.pulls >= pulls || waiting.days >= days;
-function reminderMessage(repo, { pulls, commits, days }, url) {
-  const waiting = pulls > 0 ? `PR\uC774 ${pulls}\uAC1C` : `\uCEE4\uBC0B\uC774 ${commits}\uAC1C`;
-  return `\u23F0 **${repo}** \uB9B4\uB9AC\uC2A4\uB97C \uAE30\uB2E4\uB9AC\uB294 ${waiting} \uC788\uC2B5\uB2C8\uB2E4. \uAC00\uC7A5 \uC624\uB798\uB41C \uBCC0\uACBD\uC740 ${days}\uC77C \uC804\uC785\uB2C8\uB2E4.
+function reminderMessage(repo, { pulls, commits, days }, url, { discord: t }) {
+  const waiting = pulls > 0 ? t.pulls(pulls) : t.commits(commits);
+  return `${t.remind(targetName(repo), waiting, days)}
 ${url}`;
 }
 async function findReminder(target, limits) {
@@ -35225,22 +35399,18 @@ async function findReminder(target, limits) {
   const { owner, repo } = context2.repo;
   const opened = await openedPull(target);
   const url = opened?.html_url ?? `${context2.serverUrl}/${owner}/${repo}/compare/${base}...${head}`;
-  return reminderMessage(repo, waiting, url);
+  return reminderMessage(repo, waiting, url, TEXTS[config.language]);
 }
 
 // src/revert.ts
-function revertBody({ repo, pullNumber, version, branches, warnings }) {
+function revertBody({ repo, pullNumber, version, branches, warnings }, { revert: t }) {
   const { from, to } = branches;
   return [
     // GitHub 의 Revert 버튼이 쓰는 문구와 같다. 이미 연 PR을 찾을 때도 쓴다.
     `Reverts ${repo}#${pullNumber}`,
-    `\`${version}\` \uBC30\uD3EC \uD6C4 \uC0C1\uD0DC \uD655\uC778\uC5D0 \uC2E4\uD328\uD574 \uC774 \uB9B4\uB9AC\uC2A4\uB97C \uB418\uB3CC\uB9AC\uB294 PR\uC785\uB2C8\uB2E4. \uC790\uB3D9\uC73C\uB85C \uBA38\uC9C0\uD558\uAC70\uB098 \uBC30\uD3EC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
-    [...warnings.map((note) => `- \u26A0\uFE0F ${note}`), "- DB\uB294 \uB418\uB3CC\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774\uC804 \uCF54\uB4DC\uAC00 \uC9C0\uAE08 DB\uC640 \uB9DE\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694."].join("\n"),
-    [
-      "**\uBA38\uC9C0\uD55C \uB4A4**",
-      `- \uC774 PR\uC744 \uBA38\uC9C0\uD574\uB3C4 \uC0C8 \uBC84\uC804\uC740 \uC0DD\uAE30\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uBC84\uC804\uC774 \uD544\uC694\uD558\uBA74 Actions\uC5D0\uC11C \`${to}\`\uC744(\uB97C) \uACE8\uB77C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694.`,
-      `- \`${from}\`\uC744(\uB97C) \uB2E4\uC2DC \uBA38\uC9C0\uD574\uB3C4 \uB418\uB3CC\uB9B0 \uBCC0\uACBD\uC740 \uB3CC\uC544\uC624\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uACE0\uCE5C \uB4A4 \`${to}\`\uC744(\uB97C) \`${from}\`\uC5D0 \uBA38\uC9C0\uD558\uACE0, \`${from}\`\uC5D0\uC11C \uC774 \uB418\uB3CC\uB9AC\uAE30\uB97C \uB2E4\uC2DC \uB418\uB3CC\uB9AC\uC138\uC694.`
-    ].join("\n")
+    t.reason(version),
+    [...warnings.map((note) => `- \u26A0\uFE0F ${note}`), `- ${t.database}`].join("\n"),
+    [`**${t.afterMerge}**`, `- ${t.noVersion(to)}`, `- ${t.restore(from, to)}`].join("\n")
   ].join("\n\n");
 }
 var isRevertOf = (repo, pullNumber, pull) => pull.headRepo === repo && (pull.head.startsWith(`revert-${pullNumber}-`) || (pull.body ?? "").split(/\r?\n/).some((line) => line.trim() === `Reverts ${repo}#${pullNumber}`));
@@ -35280,6 +35450,7 @@ async function openRevert({ octokit, config, branches }, version, sha) {
       }
     }
   }
+  const texts = TEXTS[config.language];
   const previous = latestTag(schemeOf(config), listTags(), version);
   const { revertPullRequest } = await octokit.graphql(
     `mutation ($input: RevertPullRequestInput!) {
@@ -35288,14 +35459,17 @@ async function openRevert({ octokit, config, branches }, version, sha) {
     {
       input: {
         pullRequestId: release2.node_id,
-        title: `[global] ${version} \uB418\uB3CC\uB9AC\uAE30`,
-        body: revertBody({
-          repo,
-          pullNumber: release2.number,
-          version,
-          branches,
-          warnings: findWarnings(config.checklist, filesBetween(previous ?? `${sha}^1`, sha))
-        })
+        title: texts.revert.title(version),
+        body: revertBody(
+          {
+            repo,
+            pullNumber: release2.number,
+            version,
+            branches,
+            warnings: findWarnings(config.checklist, filesBetween(previous ?? `${sha}^1`, sha))
+          },
+          texts
+        )
       }
     }
   );
@@ -35323,7 +35497,7 @@ function setOutputs(released) {
   setOutput("result", JSON.stringify(released));
 }
 function targetOf(config, to) {
-  if (isShallow()) throw new Error("\uCEE4\uBC0B \uC774\uB825\uC774 \uBAA8\uB450 \uD544\uC694\uD569\uB2C8\uB2E4. actions/checkout\uC5D0 `fetch-depth: 0`\uC744 \uB123\uC73C\uC138\uC694.");
+  if (isShallow()) throw new Error(TEXTS[config.language].errors.shallow);
   return {
     octokit: getOctokit(getInput("token", { required: true })),
     config,
@@ -35335,31 +35509,33 @@ function webhookUrl(config) {
   if (webhook) setSecret(webhook);
   return config.discord ? webhook : "";
 }
+var discordTexts = (config) => TEXTS[config.language].discord;
 var runUrl = () => `${context2.serverUrl}/${context2.repo.owner}/${context2.repo.repo}/actions/runs/${context2.runId}`;
-async function notifyFailure(config, name, action) {
+async function notifyFailure(config, title, action) {
   try {
     return await action();
   } catch (error2) {
-    await notify(webhookUrl(config), `\u274C **${context2.repo.repo}** ${name} \uC2E4\uD328
+    await notify(webhookUrl(config), `${discordTexts(config)[title](targetName(context2.repo.repo))}
 ${error2.message}
 ${runUrl()}`);
     throw error2;
   }
 }
-var release = (...[target, sha, source]) => notifyFailure(target.config, "\uB9B4\uB9AC\uC2A4", async () => {
+var release = (...[target, sha, source]) => notifyFailure(target.config, "releaseFailed", async () => {
   const released = await publish(target, sha, source);
   setOutputs(released);
-  await notify(webhookUrl(target.config), `\u{1F680} **${context2.repo.repo}** \`${released.version}\` \uB9B4\uB9AC\uC2A4
+  const title = discordTexts(target.config).released(targetName(context2.repo.repo, released.version));
+  await notify(webhookUrl(target.config), `${title}
 ${released.url}`);
-  if (target.config.comment) await commentOnPulls(target.octokit, released);
+  if (target.config.comment) await commentOnPulls(target.octokit, released, TEXTS[target.config.language]);
 });
-var openReleasePull = (config) => notifyFailure(config, "\uB9B4\uB9AC\uC2A4 PR \uC5F4\uAE30", async () => {
+var openReleasePull = (config) => notifyFailure(config, "openFailed", async () => {
   const url = await openPull(targetOf(config, releaseBranch(config)));
-  if (url) await notify(webhookUrl(config), `\u{1F4E6} **${context2.repo.repo}** \uB9B4\uB9AC\uC2A4 PR\uC774 \uC5F4\uB838\uC2B5\uB2C8\uB2E4
+  if (url) await notify(webhookUrl(config), `${discordTexts(config).opened(targetName(context2.repo.repo))}
 ${url}`);
   return url;
 });
-var remind = (config, limits) => notifyFailure(config, "\uB9B4\uB9AC\uC2A4 \uBC00\uB9BC \uD655\uC778", async () => {
+var remind = (config, limits) => notifyFailure(config, "remindFailed", async () => {
   const message = await findReminder(targetOf(config, releaseBranch(config)), limits);
   if (!message) return;
   const webhook = webhookUrl(config);
@@ -35408,7 +35584,7 @@ async function onDeploy(config, run2) {
   if (run2.conclusion === "skipped") return info("\uAC74\uB108\uB6F4 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   const version = latestTag(schemeOf(config), tagsAt(run2.head_sha));
   if (!version) return info("\uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B\uC758 \uBC30\uD3EC\uB77C \uC54C\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-  await notify(webhookUrl(config), deployMessage(context2.repo.repo, version, run2));
+  await notify(webhookUrl(config), deployMessage(context2.repo.repo, version, run2, TEXTS[config.language]));
   if (config.health && run2.conclusion === "success") await checkHealth(config, config.health, version, run2.head_sha);
 }
 async function checkHealth(config, health, version, sha) {
@@ -35427,7 +35603,8 @@ async function checkHealth(config, health, version, sha) {
   } catch (error2) {
     warning(`\uB418\uB3CC\uB9AC\uAE30 PR\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${error2.message}`);
   }
-  await notify(webhookUrl(config), unhealthyMessage(context2.repo.repo, version, runUrl(), result));
+  const message = unhealthyMessage(context2.repo.repo, version, runUrl(), result, TEXTS[config.language]);
+  await notify(webhookUrl(config), message);
 }
 async function onCi(config, headSha) {
   if (!config.risk || !config.checks) return info("\uC124\uC815\uC5D0\uC11C `risk`\uB098 `checks`\uAC00 \uAEBC\uC838 \uC788\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4.");

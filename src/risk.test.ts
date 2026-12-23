@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
 import { riskLine } from './risk.ts';
+import { TEXTS } from './texts.ts';
 
 const commit = (subject: string, extra = {}) => ({ sha: 'a', subject, body: '', isMerge: false, ...extra });
 const commits = (count: number, extra = {}) => Array.from({ length: count }, () => commit('fix(a): 가', extra));
 const passed = { hasFailed: false, reasons: [] };
 const risk = (overrides = {}) =>
-  riskLine({ commits: commits(1), fileCount: 1, checklist: [], hasMissing: false, checks: passed, hasChangedMigration: false, hasRiskyMigration: false, ...overrides });
+  riskLine({ commits: commits(1), fileCount: 1, checklist: [], hasMissing: false, checks: passed, hasChangedMigration: false, hasRiskyMigration: false, ...overrides }, TEXTS.ko);
 
 test.each([
   ['이유가 없으면 초록', {}, '🟢 **특이 사항이 없습니다**: 점검한 항목에 해당하는 변경이 없습니다'],

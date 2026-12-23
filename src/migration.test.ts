@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { checkMigrations, isMigration, migrationWarnings } from './migration.ts';
+import { TEXTS } from './texts.ts';
 
 const dir = 'user/src/main/resources/db/migration';
 const file = (name: string, sql = 'SELECT 1;') => ({ path: name.includes('/') ? name : `${dir}/${name}`, sql });
@@ -32,7 +33,7 @@ test.each([
   ['R__ 수정', { before: file('R__a.sql'), after: file('R__a.sql', 'DROP TABLE a;') }, []],
   ['R__ 삭제', { before: file('R__a.sql') }, []],
 ])('배포한 파일: %s', (_, change, changed) => {
-  expect(checkMigrations([change])).toEqual({ changed, risky: [] });
+  expect(checkMigrations([change], TEXTS.ko)).toEqual({ changed, risky: [] });
 });
 
 test('새 파일의 위험한 변경은 버전 순서로 읽는다', () => {
@@ -40,13 +41,13 @@ test('새 파일의 위험한 변경은 버전 순서로 읽는다', () => {
     { after: file('V10__b.sql', 'ALTER TABLE a ADD b INT NOT NULL; ALTER TABLE c DROP d;') },
     { after: file('V9__a.sql', 'CREATE TABLE a (id INT);') },
   ];
-  expect(checkMigrations(changes)).toEqual({ changed: [], risky: [`\`${dir}/V10__b.sql\`: 컬럼 삭제`] });
+  expect(checkMigrations(changes, TEXTS.ko)).toEqual({ changed: [], risky: [`\`${dir}/V10__b.sql\`: 컬럼 삭제`] });
 });
 
 test('경고가 없으면 비어 있고, 많으면 10개까지만 보여준다', () => {
-  expect(migrationWarnings({ changed: [], risky: [] })).toEqual([]);
+  expect(migrationWarnings({ changed: [], risky: [] }, TEXTS.ko)).toEqual([]);
   const files = Array.from({ length: 12 }, (_, index) => `\`${index}\`: 삭제`);
-  const [changed = '', risky = ''] = migrationWarnings({ changed: files, risky: ['`a`: 컬럼 삭제'] });
+  const [changed = '', risky = ''] = migrationWarnings({ changed: files, risky: ['`a`: 컬럼 삭제'] }, TEXTS.ko);
   expect(changed).toContain('12개');
   expect(changed.split('\n')).toHaveLength(12);
   expect(changed).toContain('  - 외 2개');
@@ -56,8 +57,8 @@ test('경고가 없으면 비어 있고, 많으면 10개까지만 보여준다',
 
 test('파일 이름이 Markdown을 깨거나 사용자를 부르지 못한다', () => {
   const path = `db/migration/V1__\`\n# @all <!-- \u202e${'가'.repeat(300)}.sql`;
-  const [line = ''] = checkMigrations([{ before: file(path) }]).changed;
+  const [line = ''] = checkMigrations([{ before: file(path) }], TEXTS.ko).changed;
   expect(line).toMatch(/^`[^`\n\u202e]+`: 삭제$/);
   expect(line.length).toBeLessThan(220);
-  expect(checkMigrations([{ before: file('db/migration/V1__`@all`.sql') }]).changed).toEqual(['`db/migration/V1__?@all?.sql`: 삭제']);
+  expect(checkMigrations([{ before: file('db/migration/V1__`@all`.sql') }], TEXTS.ko).changed).toEqual(['`db/migration/V1__?@all?.sql`: 삭제']);
 });

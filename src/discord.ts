@@ -1,15 +1,22 @@
 import * as core from '@actions/core';
+import type { Texts } from './texts.ts';
 
 /** Discord 메시지 한도는 2,000자다. */
 const MAX_LENGTH = 1_900;
 
-const RESULTS: Record<string, string> = { success: '✅ 배포 성공', cancelled: '⚪ 배포 취소' };
+/** 레포 이름과 버전. 모든 메시지에 같은 모양으로 나온다. */
+export const targetName = (repo: string, version?: string) => `**${repo}**${version ? ` \`${version}\`` : ''}`;
 
-export const deployMessage = (
+export function deployMessage(
   repo: string,
   version: string,
   run: { name: string; conclusion: string; html_url: string },
-) => `${RESULTS[run.conclusion] ?? '❌ 배포 실패'} **${repo}** \`${version}\` (${run.name})\n${run.html_url}`;
+  { discord: t }: Texts,
+): string {
+  const results: Record<string, typeof t.deployed> = { success: t.deployed, cancelled: t.deployCancelled };
+  const title = results[run.conclusion] ?? t.deployFailed;
+  return `${title(`${targetName(repo, version)} (${run.name})`)}\n${run.html_url}`;
+}
 
 /** 되돌리기 PR이 없으면 이유를 볼 수 있는 실행 주소를 넣는다. */
 export function unhealthyMessage(
@@ -17,13 +24,12 @@ export function unhealthyMessage(
   version: string,
   runUrl: string,
   { newer, pullUrl }: { newer?: string; pullUrl?: string },
+  { discord: t }: Texts,
 ): string {
-  const title = `🚨 **${repo}** \`${version}\` 배포 후 상태 확인 실패`;
-  if (newer) {
-    return `${title}\n더 높은 버전 \`${newer}\`이(가) 있어 되돌리기 PR을 열지 않았습니다. 어느 버전의 문제인지 직접 확인하세요.\n${runUrl}`;
-  }
-  if (pullUrl) return `${title}\n되돌리기 PR을 확인하세요.\n${pullUrl}`;
-  return `${title}\n되돌리기 PR을 열지 못했습니다. 직접 되돌려야 합니다.\n${runUrl}`;
+  const title = t.unhealthy(targetName(repo, version));
+  if (newer) return `${title}\n${t.newer(newer)}\n${runUrl}`;
+  if (pullUrl) return `${title}\n${t.reverted}\n${pullUrl}`;
+  return `${title}\n${t.notReverted}\n${runUrl}`;
 }
 
 /** 알림을 보낸다. 알림 때문에 릴리스가 실패로 보이지 않도록 던지지 않고 경고만 남긴다. */

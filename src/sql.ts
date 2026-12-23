@@ -1,3 +1,5 @@
+import type { Texts } from './texts.ts';
+
 // 주석, 문자열, 따옴표로 감싼 이름, 단어를 한 덩어리씩 읽는다. DB마다 달라서 두 방식으로 읽는다.
 const MYSQL =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'[^'\\]*(?:(?:''|\\[\s\S])[^'\\]*)*'|"[^"\\]*(?:(?:""|\\[\s\S])[^"\\]*)*"|`[^`]*(?:``[^`]*)*`|\/\/|\$\$|\/\*|\*\/|(?:[\p{L}\p{N}_]|\$\{[^}]*\}|\$(?=[\p{L}\p{N}_]))+|\S/gu;
@@ -100,7 +102,7 @@ function columnOf(definition: string) {
  * 이전 버전의 코드가 오류를 낼 수 있는 변경을 파일마다 모은다. 파일은 실행되는 순서로 받는다.
  * 이번에 만든 테이블과 컬럼은 이전 버전이 쓰지 않으므로 뺀다. 판단할 수 없는 SQL은 알리지 않는다.
  */
-export function riskyChanges(files: { path: string; sql: string }[]): Map<string, Set<string>> {
+export function riskyChanges(files: { path: string; sql: string }[], t: Texts['migration']): Map<string, Set<string>> {
   let found: { path: string; reason: string; ifExists?: string }[] = [];
   const created = new Set<string>();
   const added = new Map<string, { path: string; isNotNull: boolean; hasDefault: boolean }>();
@@ -109,7 +111,7 @@ export function riskyChanges(files: { path: string; sql: string }[]): Map<string
     const report = (reason: string) => found.push({ path, reason });
     const renameTable = (from: string, to: string) => {
       if (created.has(from)) created.add(to);
-      else report('테이블 이름 변경');
+      else report(t.tableRenamed);
     };
 
     const alter = (table: string, action: string) => {
@@ -120,7 +122,7 @@ export function riskyChanges(files: { path: string; sql: string }[]): Map<string
       };
       const renameColumn = (from: string | undefined, to: string | undefined) => {
         const old = added.get(key(from));
-        if (!old) return report('컬럼 이름 변경');
+        if (!old) return report(t.columnRenamed);
         added.delete(key(from));
         added.set(key(to), old);
       };
@@ -132,7 +134,7 @@ export function riskyChanges(files: { path: string; sql: string }[]): Map<string
           if (column && definition) added.set(key(column), { path, ...columnOf(definition) });
         }
       } else if ((match = DROP.exec(action))) {
-        if (!added.delete(key(match[1]))) report('컬럼 삭제');
+        if (!added.delete(key(match[1]))) report(t.columnDropped);
       } else if ((match = RENAME_COLUMN.exec(action))) {
         renameColumn(match[1], match[2]);
       } else if ((match = RENAME_TO.exec(action))) {
@@ -156,7 +158,7 @@ export function riskyChanges(files: { path: string; sql: string }[]): Map<string
         found = found.filter(({ ifExists }) => ifExists !== table);
       } else if ((match = DROP_TABLE.exec(statement))) {
         for (const table of splitItems(match[2] ?? '').map(nameOf)) {
-          if (!created.has(table)) found.push({ path, reason: '테이블 삭제', ...(match[1] && { ifExists: table }) });
+          if (!created.has(table)) found.push({ path, reason: t.tableDropped, ...(match[1] && { ifExists: table }) });
         }
       } else if ((match = RENAME_TABLE.exec(statement))) {
         for (const item of splitItems(match[1] ?? '')) {
@@ -173,7 +175,7 @@ export function riskyChanges(files: { path: string; sql: string }[]): Map<string
   }
 
   for (const { path, isNotNull, hasDefault } of added.values()) {
-    if (isNotNull && !hasDefault) found.push({ path, reason: '기본값 없는 `NOT NULL` 컬럼 추가' });
+    if (isNotNull && !hasDefault) found.push({ path, reason: t.notNullAdded });
   }
   const reasons = new Map<string, Set<string>>();
   for (const { path } of files) {

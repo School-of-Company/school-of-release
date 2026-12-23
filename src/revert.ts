@@ -4,25 +4,27 @@ import { findWarnings } from './checklist.ts';
 import { filesBetween, listTags } from './git.ts';
 import { schemeOf, type Target } from './release.ts';
 import { latestTag, type Scheme } from './scheme.ts';
+import { TEXTS, type Texts } from './texts.ts';
 
-export function revertBody({ repo, pullNumber, version, branches, warnings }: {
+interface RevertInput {
   repo: string;
   pullNumber: number;
   version: string;
   branches: Target['branches'];
   warnings: string[];
-}): string {
+}
+
+export function revertBody(
+  { repo, pullNumber, version, branches, warnings }: RevertInput,
+  { revert: t }: Texts,
+): string {
   const { from, to } = branches;
   return [
     // GitHub 의 Revert 버튼이 쓰는 문구와 같다. 이미 연 PR을 찾을 때도 쓴다.
     `Reverts ${repo}#${pullNumber}`,
-    `\`${version}\` 배포 후 상태 확인에 실패해 이 릴리스를 되돌리는 PR입니다. 자동으로 머지하거나 배포하지 않습니다.`,
-    [...warnings.map((note) => `- ⚠️ ${note}`), '- DB는 되돌리지 않습니다. 이전 코드가 지금 DB와 맞는지 확인하세요.'].join('\n'),
-    [
-      '**머지한 뒤**',
-      `- 이 PR을 머지해도 새 버전은 생기지 않습니다. 버전이 필요하면 Actions에서 \`${to}\`을(를) 골라 릴리스하세요.`,
-      `- \`${from}\`을(를) 다시 머지해도 되돌린 변경은 돌아오지 않습니다. 고친 뒤 \`${to}\`을(를) \`${from}\`에 머지하고, \`${from}\`에서 이 되돌리기를 다시 되돌리세요.`,
-    ].join('\n'),
+    t.reason(version),
+    [...warnings.map((note) => `- ⚠️ ${note}`), `- ${t.database}`].join('\n'),
+    [`**${t.afterMerge}**`, `- ${t.noVersion(to)}`, `- ${t.restore(from, to)}`].join('\n'),
   ].join('\n\n');
 }
 
@@ -81,6 +83,7 @@ export async function openRevert({ octokit, config, branches }: Target, version:
     }
   }
 
+  const texts = TEXTS[config.language];
   const previous = latestTag(schemeOf(config), listTags(), version);
   const { revertPullRequest } = await octokit.graphql<{ revertPullRequest: { revertPullRequest: { url: string } } }>(
     `mutation ($input: RevertPullRequestInput!) {
@@ -89,14 +92,17 @@ export async function openRevert({ octokit, config, branches }: Target, version:
     {
       input: {
         pullRequestId: release.node_id,
-        title: `[global] ${version} 되돌리기`,
-        body: revertBody({
-          repo,
-          pullNumber: release.number,
-          version,
-          branches,
-          warnings: findWarnings(config.checklist, filesBetween(previous ?? `${sha}^1`, sha)),
-        }),
+        title: texts.revert.title(version),
+        body: revertBody(
+          {
+            repo,
+            pullNumber: release.number,
+            version,
+            branches,
+            warnings: findWarnings(config.checklist, filesBetween(previous ?? `${sha}^1`, sha)),
+          },
+          texts,
+        ),
       },
     },
   );

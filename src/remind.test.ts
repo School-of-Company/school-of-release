@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { isDue, reminderMessage, scheduledTasks } from './remind.ts';
+import { TEXTS } from './texts.ts';
 
 test.each([
   ['PR 수가 기준과 같다', { pulls: 10, days: 7 }, { pulls: 10, days: 0 }, true],
@@ -12,13 +13,13 @@ test.each([
 });
 
 test('PR 수와 가장 오래된 날수, 주소를 보여준다', () => {
-  expect(reminderMessage('server', { pulls: 12, commits: 30, days: 9 }, 'https://x')).toBe(
+  expect(reminderMessage('server', { pulls: 12, commits: 30, days: 9 }, 'https://x', TEXTS.ko)).toBe(
     '⏰ **server** 릴리스를 기다리는 PR이 12개 있습니다. 가장 오래된 변경은 9일 전입니다.\nhttps://x',
   );
 });
 
 test('PR 없이 바로 올린 커밋만 있으면 커밋 수를 보여준다', () => {
-  expect(reminderMessage('server', { pulls: 0, commits: 3, days: 9 }, 'https://x')).toContain('커밋이 3개');
+  expect(reminderMessage('server', { pulls: 0, commits: 3, days: 9 }, 'https://x', TEXTS.ko)).toContain('커밋이 3개');
 });
 
 const limits = { days: 7 };

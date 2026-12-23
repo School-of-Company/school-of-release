@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { countedWarnings, findWarnings, missingWarning } from './checklist.ts';
+import { TEXTS } from './texts.ts';
 
 const checklist = [
   { paths: ['**/db/migration/**'], note: '마이그레이션' },
@@ -28,11 +29,11 @@ const commit = (n: number) => ({ sha: `${n}`.padStart(40, '0'), subject: `fix(a)
 const branches = { from: 'develop', to: 'main' };
 
 test('빠진 커밋이 없으면 경고하지 않는다', () => {
-  expect(missingWarning([], branches)).toEqual([]);
+  expect(missingWarning([], branches, TEXTS.ko)).toEqual([]);
 });
 
 test('빠진 커밋은 10개까지 보여주고 나머지는 수만 적는다', () => {
-  const [warning = ''] = missingWarning(Array.from({ length: 12 }, (_, n) => commit(n)), branches);
+  const [warning = ''] = missingWarning(Array.from({ length: 12 }, (_, n) => commit(n)), branches, TEXTS.ko);
   expect(warning).toContain('`develop`에 없는 `main` 커밋이 12개');
   expect(warning.split('\n')).toHaveLength(12);
   expect(warning).toContain('외 2개');

@@ -4,13 +4,14 @@ import { context, getOctokit } from '@actions/github';
 import { workflowRunKind } from './checks.ts';
 import { commentOnPulls } from './comment.ts';
 import { type Config, parseConfig } from './config.ts';
-import { deployMessage, notify, unhealthyMessage } from './discord.ts';
+import { deployMessage, notify, targetName, unhealthyMessage } from './discord.ts';
 import { fileAt, isShallow, mergeCommit, tagsAt } from './git.ts';
 import { isHealthy } from './health.ts';
 import { openedPull, openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
 import { findReminder, scheduledTasks } from './remind.ts';
 import { findNewer, openRevert } from './revert.ts';
 import { latestTag } from './scheme.ts';
+import { TEXTS, type Texts } from './texts.ts';
 
 const CONFIG_PATH = '.github/school-of-release.yml';
 
@@ -33,7 +34,7 @@ function setOutputs(released: Released) {
 }
 
 function targetOf(config: Config, to: string): Target {
-  if (isShallow()) throw new Error('커밋 이력이 모두 필요합니다. actions/checkout에 `fetch-depth: 0`을 넣으세요.');
+  if (isShallow()) throw new Error(TEXTS[config.language].errors.shallow);
   return {
     octokit: getOctokit(core.getInput('token', { required: true })),
     config,
@@ -47,38 +48,42 @@ function webhookUrl(config: Config) {
   return config.discord ? webhook : '';
 }
 
+const discordTexts = (config: Config): Texts['discord'] => TEXTS[config.language].discord;
 const runUrl = () => `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
 
+type FailureTitle = 'releaseFailed' | 'openFailed' | 'remindFailed';
+
 /** 실패하면 Discord 로 알리고 다시 던진다. */
-async function notifyFailure<T>(config: Config, name: string, action: () => Promise<T>): Promise<T> {
+async function notifyFailure<T>(config: Config, title: FailureTitle, action: () => Promise<T>): Promise<T> {
   try {
     return await action();
   } catch (error) {
-    await notify(webhookUrl(config), `❌ **${context.repo.repo}** ${name} 실패\n${(error as Error).message}\n${runUrl()}`);
+    await notify(webhookUrl(config), `${discordTexts(config)[title](targetName(context.repo.repo))}\n${(error as Error).message}\n${runUrl()}`);
     throw error;
   }
 }
 
 /** 발행하고 결과를 출력과 Discord, PR 댓글로 알린다. */
 const release = (...[target, sha, source]: Parameters<typeof publish>) =>
-  notifyFailure(target.config, '릴리스', async () => {
+  notifyFailure(target.config, 'releaseFailed', async () => {
     const released = await publish(target, sha, source);
     setOutputs(released);
-    await notify(webhookUrl(target.config), `🚀 **${context.repo.repo}** \`${released.version}\` 릴리스\n${released.url}`);
-    if (target.config.comment) await commentOnPulls(target.octokit, released);
+    const title = discordTexts(target.config).released(targetName(context.repo.repo, released.version));
+    await notify(webhookUrl(target.config), `${title}\n${released.url}`);
+    if (target.config.comment) await commentOnPulls(target.octokit, released, TEXTS[target.config.language]);
   });
 
 /** 릴리스 PR을 새로 열었으면 주소를 돌려준다. */
 const openReleasePull = (config: Config) =>
-  notifyFailure(config, '릴리스 PR 열기', async () => {
+  notifyFailure(config, 'openFailed', async () => {
     const url = await openPull(targetOf(config, releaseBranch(config)));
-    if (url) await notify(webhookUrl(config), `📦 **${context.repo.repo}** 릴리스 PR이 열렸습니다\n${url}`);
+    if (url) await notify(webhookUrl(config), `${discordTexts(config).opened(targetName(context.repo.repo))}\n${url}`);
     return url;
   });
 
 /** 릴리스가 밀렸으면 Discord 로 알린다. */
 const remind = (config: Config, limits: NonNullable<Config['remind']>) =>
-  notifyFailure(config, '릴리스 밀림 확인', async () => {
+  notifyFailure(config, 'remindFailed', async () => {
     const message = await findReminder(targetOf(config, releaseBranch(config)), limits);
     if (!message) return;
     const webhook = webhookUrl(config);
@@ -137,7 +142,7 @@ async function onDeploy(config: Config, run: Parameters<typeof deployMessage>[2]
   if (run.conclusion === 'skipped') return core.info('건너뛴 배포라 알리지 않습니다.');
   const version = latestTag(schemeOf(config), tagsAt(run.head_sha));
   if (!version) return core.info('릴리스하지 않은 커밋의 배포라 알리지 않습니다.');
-  await notify(webhookUrl(config), deployMessage(context.repo.repo, version, run));
+  await notify(webhookUrl(config), deployMessage(context.repo.repo, version, run, TEXTS[config.language]));
   if (config.health && run.conclusion === 'success') await checkHealth(config, config.health, version, run.head_sha);
 }
 
@@ -158,7 +163,8 @@ async function checkHealth(config: Config, health: NonNullable<Config['health']>
   } catch (error) {
     core.warning(`되돌리기 PR을 열지 못했습니다: ${(error as Error).message}`);
   }
-  await notify(webhookUrl(config), unhealthyMessage(context.repo.repo, version, runUrl(), result));
+  const message = unhealthyMessage(context.repo.repo, version, runUrl(), result, TEXTS[config.language]);
+  await notify(webhookUrl(config), message);
 }
 
 /** CI가 끝나면 릴리스 PR의 체크 결과를 고친다. */
