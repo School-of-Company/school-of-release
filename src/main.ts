@@ -3,10 +3,12 @@ import * as core from '@actions/core';
 import { context, getOctokit } from '@actions/github';
 import { commentOnPulls } from './comment.ts';
 import { type Config, parseConfig } from './config.ts';
-import { deployMessage, notify } from './discord.ts';
+import { deployMessage, notify, unhealthyMessage } from './discord.ts';
 import { isShallow, tagsAt } from './git.ts';
+import { isHealthy } from './health.ts';
 import { openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
 import { findReminder } from './remind.ts';
+import { findNewer, openRevert } from './revert.ts';
 import { latestTag } from './scheme.ts';
 
 const CONFIG_PATH = '.github/school-of-release.yml';
@@ -44,14 +46,14 @@ function webhookUrl() {
   return webhook;
 }
 
+const runUrl = () => `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
 /** 실패하면 Discord 로 알리고 다시 던진다. */
 async function notifyFailure(name: string, action: () => Promise<void>) {
-  const { owner, repo } = context.repo;
   try {
     await action();
   } catch (error) {
-    const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-    await notify(webhookUrl(), `❌ **${repo}** ${name} 실패\n${(error as Error).message}\n${runUrl}`);
+    await notify(webhookUrl(), `❌ **${context.repo.repo}** ${name} 실패\n${(error as Error).message}\n${runUrl()}`);
     throw error;
   }
 }
@@ -124,9 +126,31 @@ async function onButton() {
 /** 다른 workflow 로 하는 배포가 끝나면 그 커밋의 버전과 결과를 알린다. */
 async function onDeploy(run: Parameters<typeof deployMessage>[2] & { head_sha: string }) {
   if (run.conclusion === 'skipped') return core.info('건너뛴 배포라 알리지 않습니다.');
-  const version = latestTag(schemeOf(readConfig()), tagsAt(run.head_sha));
+  const config = readConfig();
+  const version = latestTag(schemeOf(config), tagsAt(run.head_sha));
   if (!version) return core.info('릴리스하지 않은 커밋의 배포라 알리지 않습니다.');
   await notify(webhookUrl(), deployMessage(context.repo.repo, version, run));
+  if (config.health && run.conclusion === 'success') await checkHealth(config, config.health, version, run.head_sha);
+}
+
+/** 배포한 서버가 비정상이면 되돌리기 PR을 열고 알린다. 머지와 배포는 사람이 한다. */
+async function checkHealth(config: Config, health: NonNullable<Config['health']>, version: string, sha: string) {
+  if (await isHealthy(health)) return core.info(`\`${version}\` 배포 후 상태가 정상입니다.`);
+  core.warning(`\`${version}\` 배포 후 상태 확인에 실패했습니다.`);
+  const result: Parameters<typeof unhealthyMessage>[3] = {};
+  try {
+    const target = targetOf(config, releaseBranch(config));
+    const newer = await findNewer(target, version);
+    if (newer) {
+      result.newer = newer;
+      core.info(`더 높은 버전 \`${newer}\`이(가) 있어 되돌리기 PR을 열지 않습니다.`);
+    } else {
+      result.pullUrl = await openRevert(target, version, sha);
+    }
+  } catch (error) {
+    core.warning(`되돌리기 PR을 열지 못했습니다: ${(error as Error).message}`);
+  }
+  await notify(webhookUrl(), unhealthyMessage(context.repo.repo, version, runUrl(), result));
 }
 
 async function run() {
