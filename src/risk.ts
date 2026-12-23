@@ -21,7 +21,7 @@ export function riskLine(input: {
     ...input.checklist.map((note) => note.trim().replace(/\s+/g, ' ')),
     ...(isLarge ? [`큰 변경(커밋 ${count}개, 파일 ${input.fileCount}개)`] : []),
   ];
-  if (reasons.length === 0) return '🟢 **안심하고 릴리스하세요**: 주의할 점을 찾지 못했습니다';
+  if (reasons.length === 0) return '🟢 **특이 사항이 없습니다**: 점검한 항목에 해당하는 변경이 없습니다';
   const isHigh = isBreaking || input.hasMissing || reasons.length > 1;
   return `${isHigh ? '🔴 **주의해서 릴리스하세요**' : '🟡 **확인하고 릴리스하세요**'}: ${reasons.join(', ')}`;
 }

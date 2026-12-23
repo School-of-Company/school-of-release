@@ -34552,7 +34552,7 @@ function riskLine(input) {
     ...input.checklist.map((note) => note.trim().replace(/\s+/g, " ")),
     ...isLarge ? [`\uD070 \uBCC0\uACBD(\uCEE4\uBC0B ${count}\uAC1C, \uD30C\uC77C ${input.fileCount}\uAC1C)`] : []
   ];
-  if (reasons.length === 0) return "\u{1F7E2} **\uC548\uC2EC\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**: \uC8FC\uC758\uD560 \uC810\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4";
+  if (reasons.length === 0) return "\u{1F7E2} **\uD2B9\uC774 \uC0AC\uD56D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4**: \uC810\uAC80\uD55C \uD56D\uBAA9\uC5D0 \uD574\uB2F9\uD558\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4";
   const isHigh = isBreaking || input.hasMissing || reasons.length > 1;
   return `${isHigh ? "\u{1F534} **\uC8FC\uC758\uD574\uC11C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**" : "\u{1F7E1} **\uD655\uC778\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**"}: ${reasons.join(", ")}`;
 }

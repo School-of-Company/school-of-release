@@ -7,7 +7,7 @@ const risk = (overrides = {}) =>
   riskLine({ commits: commits(1), fileCount: 1, checklist: [], hasMissing: false, ...overrides });
 
 test.each([
-  ['이유가 없으면 초록', {}, '🟢 **안심하고 릴리스하세요**: 주의할 점을 찾지 못했습니다'],
+  ['이유가 없으면 초록', {}, '🟢 **특이 사항이 없습니다**: 점검한 항목에 해당하는 변경이 없습니다'],
   ['하나면 노랑', { checklist: ['DB 포함'] }, '🟡 **확인하고 릴리스하세요**: DB 포함'],
   ['둘이면 빨강', { checklist: ['DB 포함', '설정 변경'] }, '🔴 **주의해서 릴리스하세요**: DB 포함, 설정 변경'],
   ['호환성이 깨지면 하나여도 빨강', { commits: [commit('feat(a)!: 가')] }, '🔴 **주의해서 릴리스하세요**: 호환성이 깨지는 변경'],
