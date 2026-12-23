@@ -9,6 +9,8 @@ interface CommonConfig {
   /** `from` 이 없으면 수동 릴리스만 쓴다. `to` 가 없으면 레포의 기본 브랜치다. */
   branches: { from?: string; to?: string };
   checklist: { paths: string[]; note: string }[];
+  /** 있으면 일정으로 실행할 때 릴리스 PR을 열지 않고, 기준을 넘었는지 보고 알린다. */
+  remind?: { pulls?: number; days?: number };
 }
 
 export type Config = CommonConfig &
@@ -42,7 +44,7 @@ export function parseConfig(text: string): Config {
     }
   };
 
-  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist']);
+  checkKeys(raw, ['version', 'scheme', 'format', 'notes', 'branches', 'bump', 'checklist', 'remind']);
   if (raw.version !== 1) problems.push('`version`: 1이어야 합니다.');
   if (raw.scheme !== 'calver' && raw.scheme !== 'semver') {
     problems.push('`scheme`: calver 또는 semver여야 합니다.');
@@ -112,11 +114,27 @@ export function parseConfig(text: string): Config {
     });
   }
 
+  const { remind } = raw;
+  if (remind !== undefined) {
+    if (!isFields(remind) || (remind.pulls === undefined && remind.days === undefined)) {
+      problems.push('`remind`: `pulls`와 `days` 중 하나 이상을 적어야 합니다.');
+    }
+    if (isFields(remind)) {
+      checkKeys(remind, ['pulls', 'days'], 'remind.');
+      for (const key of ['pulls', 'days']) {
+        const value = remind[key];
+        if (value !== undefined && !(Number.isInteger(value) && (value as number) > 0)) {
+          problems.push(`\`remind.${key}\`: 1 이상의 정수여야 합니다.`);
+        }
+      }
+    }
+  }
+
   if (problems.length > 0) {
     throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
   }
 
-  const common = { notes, branches, checklist } as CommonConfig;
+  const common = { notes, branches, checklist, remind } as CommonConfig;
   return raw.scheme === 'calver'
     ? { ...common, scheme: 'calver', format: format as string }
     : { ...common, scheme: 'semver', bump };

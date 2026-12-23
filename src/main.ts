@@ -5,6 +5,7 @@ import { type Config, parseConfig } from './config.ts';
 import { deployMessage, notify } from './discord.ts';
 import { isShallow, tagsAt } from './git.ts';
 import { openPull, preview, publish, type Released, schemeOf, type Target } from './release.ts';
+import { findReminder } from './remind.ts';
 import { latestTag } from './scheme.ts';
 
 const CONFIG_PATH = '.github/school-of-release.yml';
@@ -68,6 +69,21 @@ const openReleasePull = (config: Config) =>
     if (url) await notify(webhookUrl(), `📦 **${context.repo.repo}** 릴리스 PR이 열렸습니다\n${url}`);
   });
 
+/** 릴리스가 밀렸으면 Discord 로 알린다. */
+const remind = (config: Config, limits: NonNullable<Config['remind']>) =>
+  notifyFailure('릴리스 밀림 확인', async () => {
+    const message = await findReminder(targetOf(config, releaseBranch(config)), limits);
+    if (!message) return;
+    const webhook = webhookUrl();
+    if (!webhook) return core.warning('릴리스가 밀렸지만 Discord 웹훅이 없어 알리지 못했습니다.');
+    await notify(webhook, message);
+  });
+
+function onSchedule() {
+  const config = readConfig();
+  return config.remind ? remind(config, config.remind) : openReleasePull(config);
+}
+
 // 일정으로 실행하면 이벤트에 레포 정보가 없을 수 있다. 일정은 늘 기본 브랜치에서 실행된다.
 const releaseBranch = (config: Config): string =>
   config.branches.to ?? context.payload.repository?.default_branch ?? context.ref.replace('refs/heads/', '');
@@ -115,7 +131,7 @@ async function run() {
   if (context.payload.pull_request) return onPullRequest(context.payload.pull_request);
   if (context.eventName === 'workflow_dispatch') return onButton();
   if (context.eventName === 'workflow_run') return onDeploy(context.payload.workflow_run);
-  if (context.eventName === 'schedule') return openReleasePull(readConfig());
+  if (context.eventName === 'schedule') return onSchedule();
   throw new Error(`\`${context.eventName}\` 이벤트는 지원하지 않습니다.`);
 }
 

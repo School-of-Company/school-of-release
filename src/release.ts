@@ -52,18 +52,26 @@ function notesFor(config: Config, changes: Changes, version: string, previous?: 
   });
 }
 
-/** `from` 에서 `to` 로 가는 릴리스 PR을 연다. 제목과 노트는 PR이 열리면서 시작되는 미리보기가 채운다. */
-export async function openPull({ octokit, branches }: Target): Promise<string | undefined> {
-  const { from, to } = branches;
-  if (!from) throw new Error('릴리스 PR을 열려면 설정에 `branches.from`을 적어야 합니다.');
-  const { data: opened } = await octokit.rest.pulls.list({
+/** 이미 열린 릴리스 PR의 주소. */
+export async function openedPull({ octokit, branches: { from, to } }: Target): Promise<string | undefined> {
+  if (!from) return;
+  const { data } = await octokit.rest.pulls.list({
     ...context.repo,
     state: 'open',
     head: `${context.repo.owner}:${from}`,
     base: to,
   });
-  if (opened[0]) {
-    core.info(`이미 열린 릴리스 PR이 있어 건너뜁니다: ${opened[0].html_url}`);
+  return data[0]?.html_url;
+}
+
+/** `from` 에서 `to` 로 가는 릴리스 PR을 연다. 제목과 노트는 PR이 열리면서 시작되는 미리보기가 채운다. */
+export async function openPull(target: Target): Promise<string | undefined> {
+  const { octokit, branches } = target;
+  const { from, to } = branches;
+  if (!from) throw new Error('릴리스 PR을 열려면 설정에 `branches.from`을 적어야 합니다.');
+  const opened = await openedPull(target);
+  if (opened) {
+    core.info(`이미 열린 릴리스 PR이 있어 건너뜁니다: ${opened}`);
     return;
   }
   if (commitsBetween(`origin/${to}`, `origin/${from}`).length === 0) {

@@ -33,8 +33,17 @@ test.each([
   ['scheme: semver\nbump: { feat: big }', '`bump.feat`'],
   ['scheme: calver\nnotes: table', '`notes`'],
   ['scheme: calver\nbranches: { from: main, to: main }', '`branches`'],
+  ['scheme: calver\nremind:', '`remind`'],
+  ['scheme: calver\nremind: {}', '`remind`'],
+  ['scheme: calver\nremind: { day: 7 }', '`remind.day`'],
+  ['scheme: calver\nremind: { pulls: 0 }', '`remind.pulls`'],
+  ['scheme: calver\nremind: { pulls: 10, days: 1.5 }', '`remind.days`'],
 ])('방식에 맞지 않는 설정을 거부한다: %s', (body, key) => {
   expect(() => parseConfig(`version: 1\n${body}`)).toThrow(key);
+});
+
+test('알림 기준은 하나만 적어도 된다', () => {
+  expect(parseConfig('version: 1\nscheme: calver\nremind: { days: 7 }').remind).toEqual({ days: 7 });
 });
 
 test('빈 파일과 깨진 YAML을 거부한다', () => {
