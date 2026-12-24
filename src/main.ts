@@ -122,8 +122,11 @@ async function onButton() {
   const to = releaseBranch(config);
   const { from } = config.branches;
   if (from && context.ref === `refs/heads/${from}`) {
-    // 버전은 PR 제목으로 정한다. 조용히 버리면 적은 버전으로 릴리스된다고 오해한다.
-    if (core.getInput('version')) throw new Error('릴리스 PR을 열 때는 버전을 비우고, PR 제목을 원하는 버전으로 바꾸세요.');
+    // 버전은 PR 제목이나 파일로 정한다. 조용히 버리면 적은 버전으로 릴리스된다고 오해한다.
+    if (core.getInput('version')) {
+      const how = config.file ? `\`${config.file}\`의 버전을 고치세요` : 'PR 제목을 원하는 버전으로 바꾸세요';
+      throw new Error(`릴리스 PR을 열 때는 버전을 비우고, ${how}.`);
+    }
     await openReleasePull(config);
     return;
   }

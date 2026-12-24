@@ -41,6 +41,11 @@ test('semver의 bump는 기본값에 덮어쓴다', () => {
   });
 });
 
+test('semver에서만 버전을 읽을 파일을 적을 수 있다', () => {
+  expect(parseConfig('version: 1\nscheme: semver\nfile: app.json').file).toBe('app.json');
+  expect(parseConfig('version: 1\nscheme: semver').file).toBeUndefined();
+});
+
 test('health.minutes를 적지 않으면 3분이다', () => {
   const text = 'version: 1\nscheme: calver\ndeploy: [CD]\nhealth: { url: "https://x.kr/health"';
   expect(parseConfig(`${text} }`).health).toEqual({ url: 'https://x.kr/health', minutes: 3 });
@@ -57,6 +62,9 @@ test('틀린 곳을 한 번에 모두 알려준다', () => {
 test.each([
   ['scheme: semver\nformat: YYYY.N', '`format`'],
   ['scheme: calver\nbump: { feat: major }', '`bump`'],
+  ['scheme: calver\nfile: app.json', '`file`: semver에서만'],
+  ['scheme: semver\nfile:', '`file`: 버전을'],
+  ['scheme: semver\nfile: [app.json]', '`file`: 버전을'],
   ['scheme: semver\nbump: { feat: big }', '`bump.feat`'],
   ['scheme: calver\nnotes: table', '`notes`'],
   ['scheme: calver\nlanguage: english', '`language`: ko, en'],

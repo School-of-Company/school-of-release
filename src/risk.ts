@@ -10,6 +10,8 @@ interface RiskInput {
   fileCount: number;
   /** 위험도에 세는 점검표 문구. */
   checklist: string[];
+  /** 파일의 버전을 올리지 않아 머지해도 릴리스하지 않는다. */
+  isNotRaised: boolean;
   hasMissing: boolean;
   /** 체크 결과를 껐으면 없다. */
   checks: CheckSummary | undefined;
@@ -25,6 +27,7 @@ export function riskLine(input: RiskInput, { risk: t }: Texts): string {
   const count = input.commits.filter(({ isMerge }) => !isMerge).length;
   const isLarge = count >= LARGE_COMMITS || input.fileCount >= LARGE_FILES;
   const reasons = [
+    ...(input.isNotRaised ? [t.notRaised] : []),
     ...(isBreaking ? [t.breaking] : []),
     ...(input.hasMissing ? [t.missing] : []),
     ...(input.checks?.reasons ?? []),
@@ -35,6 +38,7 @@ export function riskLine(input: RiskInput, { risk: t }: Texts): string {
   ];
   if (reasons.length === 0) return t.none;
   const isHigh =
+    input.isNotRaised ||
     isBreaking ||
     input.hasMissing ||
     input.checks?.hasFailed ||

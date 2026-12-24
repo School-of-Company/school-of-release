@@ -22,6 +22,7 @@ const ko = {
     none: '🟢 **특이 사항이 없습니다**: 점검한 항목에 해당하는 변경이 없습니다',
     low: '🟡 **확인하고 릴리스하세요**',
     high: '🔴 **주의해서 릴리스하세요**',
+    notRaised: '올리지 않은 버전',
     breaking: '호환성이 깨지는 변경',
     missing: '빠진 긴급 수정',
     changedMigration: '배포한 마이그레이션 변경',
@@ -35,6 +36,8 @@ const ko = {
     stopped: (names: string, _count: number) => `중단된 체크(${names})`,
     unread: '체크 결과를 읽지 못함',
   },
+  notRaised: (file: string, version: string, latest: string, from: string) =>
+    `\`${file}\`의 버전 \`${version}\`이(가) 최신 릴리스 \`${latest}\`보다 높지 않습니다. 이대로 머지하면 릴리스하지 않습니다. \`${from}\`에서 파일의 버전을 올리세요.`,
   missingCommits: (from: string, to: string, count: number) =>
     `\`${from}\`에 없는 \`${to}\` 커밋이 ${count}개 있습니다. \`${to}\`을(를) \`${from}\`에 머지하세요.`,
   migration: {
@@ -100,6 +103,16 @@ const ko = {
     versionFormat: (version: string) => `지정한 버전 \`${version}\`이(가) 이 레포의 버전 형식과 다릅니다.`,
     tooLow: (version: string, current: string) =>
       `\`${version}\`은(는) 현재 버전 \`${current}\`보다 높아야 합니다. 더 높은 버전을 직접 지정하세요.`,
+    fileUnreadable: (file: string) =>
+      `릴리스할 커밋에서 \`${file}\` 파일을 읽지 못했습니다. 설정의 \`file\`에 적은 경로에 파일이 있는지 확인하세요.`,
+    fileNotJson: (file: string) => `\`${file}\`이(가) 올바른 JSON 파일이 아닙니다.`,
+    fileNoVersion: (file: string) => `\`${file}\`에 \`expo.version\`이나 \`version\`이 없습니다.`,
+    fileVersionFormat: (file: string, value: string) =>
+      `\`${file}\`의 버전 \`${value}\`이(가) \`1.6.1\`처럼 점으로 나눈 숫자 세 개가 아닙니다.`,
+    fileMismatch: (file: string, version: string, requested: string) =>
+      `지정한 버전 \`${requested}\`이(가) \`${file}\`의 버전 \`${version}\`과(와) 다릅니다. 버전을 비우고 실행하거나 파일의 버전을 고치세요.`,
+    fileNotRaised: (file: string, version: string, latest: string) =>
+      `\`${file}\`의 버전 \`${version}\`이(가) 최신 릴리스 \`${latest}\`보다 높지 않아 릴리스하지 않았습니다. 파일의 버전을 올려 다시 릴리스하면 이번 변경도 노트에 함께 나옵니다.`,
   },
 };
 
@@ -128,6 +141,7 @@ const en: Texts = {
     none: '🟢 **Nothing unusual found**: no changes matched the items that were checked',
     low: '🟡 **Check before you release**',
     high: '🔴 **Release with caution**',
+    notRaised: 'version not raised',
     breaking: 'breaking changes',
     missing: 'hotfixes not merged back',
     changedMigration: 'already deployed migration changed',
@@ -141,6 +155,8 @@ const en: Texts = {
     stopped: checks('interrupted'),
     unread: 'check results could not be read',
   },
+  notRaised: (file, version, latest, from) =>
+    `The version \`${version}\` in \`${file}\` is not higher than the latest release \`${latest}\`. If you merge now, nothing is released. Raise the version in the file on \`${from}\`.`,
   missingCommits: (from, to, count) =>
     `\`${to}\` has ${plural(count, 'commit')} that ${count === 1 ? 'is' : 'are'} not in \`${from}\`. Merge \`${to}\` into \`${from}\`.`,
   migration: {
@@ -204,6 +220,16 @@ const en: Texts = {
     versionFormat: (version) => `The requested version \`${version}\` does not match the version format of this repository.`,
     tooLow: (version, current) =>
       `\`${version}\` must be higher than the current version \`${current}\`. Specify a higher version.`,
+    fileUnreadable: (file) =>
+      `Could not read \`${file}\` from the commit to release. Check that the file exists at the path set in \`file\` in the config file.`,
+    fileNotJson: (file) => `\`${file}\` is not a valid JSON file.`,
+    fileNoVersion: (file) => `\`${file}\` has no \`expo.version\` or \`version\`.`,
+    fileVersionFormat: (file, value) =>
+      `The version \`${value}\` in \`${file}\` is not three numbers separated by dots, like \`1.6.1\`.`,
+    fileMismatch: (file, version, requested) =>
+      `The requested version \`${requested}\` is different from the version \`${version}\` in \`${file}\`. Leave the version empty or change the version in the file.`,
+    fileNotRaised: (file, version, latest) =>
+      `Nothing was released because the version \`${version}\` in \`${file}\` is not higher than the latest release \`${latest}\`. Raise the version in the file and release again. The notes will include these changes.`,
   },
 };
 
