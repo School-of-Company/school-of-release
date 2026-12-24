@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { calver } from './calver.ts';
 import { semver } from './semver.ts';
 import { TEXTS } from './texts.ts';
-import { nextVersion, versionFromTitle } from './version.ts';
+import { nextVersion, versionFromFile, versionFromTitle } from './version.ts';
 
 const scheme = semver(new Map());
 
@@ -16,6 +16,17 @@ test('사람이 적은 버전과 봇이 적은 버전을 구분한다', () => {
 test('형식이 틀린 버전은 조용히 바꾸지 않고 알려준다', () => {
   expect(() => versionFromTitle(scheme, 'v1.0', TEXTS.ko)).toThrow('v1.0');
   expect(() => versionFromTitle(scheme, 'v20261222.1', TEXTS.ko)).toThrow('버전 형식');
+});
+
+test('파일에서 expo.version을 먼저 읽고, 없으면 version을 읽는다', () => {
+  const read = (json: unknown) => versionFromFile(scheme, JSON.stringify(json), 'app.json', TEXTS.ko);
+  expect(read({ version: '9.9.9', expo: { version: '1.6.2' } })).toBe('v1.6.2');
+  expect(read({ version: '1.6.2', expo: { name: 'a' } })).toBe('v1.6.2');
+  for (const json of [{}, null, [], { expo: {} }]) expect(() => read(json)).toThrow('`version`이 없습니다');
+  for (const version of ['1.6', 'v1.6.2', '1.6.2-beta.1', '01.6.2', '', 1.6]) {
+    expect(() => read({ expo: { version }, version: '1.0.0' })).toThrow('숫자 세 개');
+  }
+  expect(() => versionFromFile(scheme, 'version: 1', 'app.json', TEXTS.ko)).toThrow('JSON');
 });
 
 const next = (tags: string[], requested?: string) =>

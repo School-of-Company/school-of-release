@@ -18,6 +18,23 @@ export function versionFromTitle(
   return undefined;
 }
 
+/** JSON 파일에 적힌 버전. 읽을 수 없으면 다른 버전으로 대신하지 않고 던진다. */
+export function versionFromFile(scheme: Scheme, text: string, file: string, { errors: t }: Texts): string {
+  let json: { version?: unknown; expo?: { version?: unknown } } | null;
+  try {
+    json = JSON.parse(text);
+  } catch (cause) {
+    throw new Error(t.fileNotJson(file), { cause });
+  }
+  const value = json?.expo?.version ?? json?.version;
+  if (value === undefined || value === null) throw new Error(t.fileNoVersion(file));
+  const version = `v${value}`;
+  if (typeof value !== 'string' || !scheme.isVersion(version)) {
+    throw new Error(t.fileVersionFormat(file, JSON.stringify(value)));
+  }
+  return version;
+}
+
 interface NextInput {
   scheme: Scheme;
   tags: string[];
