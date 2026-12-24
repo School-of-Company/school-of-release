@@ -27,7 +27,7 @@ import { riskLine } from './risk.ts';
 import { latestTag, type Scheme } from './scheme.ts';
 import { semver } from './semver.ts';
 import { TEXTS } from './texts.ts';
-import { nextVersion, versionFromTitle } from './version.ts';
+import { nextVersion, versionFromFile, versionFromTitle } from './version.ts';
 
 export interface Target {
   octokit: Octokit;
@@ -37,6 +37,20 @@ export interface Target {
 
 export const schemeOf = (config: Config): Scheme =>
   config.scheme === 'calver' ? calver(config.format) : semver(config.bump);
+
+/** 설정의 `file` 에 적힌 버전. 작업 폴더가 아니라 릴리스할 커밋에서 읽는다. `file` 이 없으면 비운다. */
+function fileVersionAt({ config }: Target, sha: string): { file: string; version: string } | undefined {
+  const { file } = config;
+  if (!file) return;
+  const texts = TEXTS[config.language];
+  let text: string;
+  try {
+    text = fileAt(sha, file);
+  } catch (cause) {
+    throw new Error(texts.errors.fileUnreadable(file), { cause });
+  }
+  return { file, version: versionFromFile(schemeOf(config), text, file, texts) };
+}
 
 interface Changes {
   commits: Commit[];
@@ -62,9 +76,9 @@ async function changesBetween(
   };
 }
 
-function notesFor(config: Config, changes: Changes, version: string, previous?: string): string {
+function notesFor(config: Config, changes: Changes, version?: string, previous?: string): string {
   const { owner, repo } = context.repo;
-  const compareUrl = previous && `${context.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`;
+  const compareUrl = version && previous && `${context.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`;
   return renderNotes({ style: config.notes, ...changes, ...(compareUrl && { compareUrl }) }, TEXTS[config.language]);
 }
 
@@ -131,11 +145,17 @@ async function preview(target: Target, pullNumber: number, merge: string): Promi
   if (commitsBetween(base, head).length === 0) return core.info('이미 머지한 PR이라 건너뜁니다.');
   const oldBody = pull.body ?? '';
   const botVersion = botVersionIn(oldBody);
-  const requested = versionFromTitle(scheme, pull.title, texts, botVersion);
+  const inFile = fileVersionAt(target, merge);
+  // 파일에서 읽으면 제목에 적은 버전은 쓰지 않는다.
+  const requested = inFile ? undefined : versionFromTitle(scheme, pull.title, texts, botVersion);
 
   const tags = listTags();
   const previous = latestTag(scheme, tags);
   const since = previous ?? base;
+  const notRaised =
+    inFile && previous && scheme.compare(inFile.version, previous) <= 0
+      ? [texts.notRaised(inFile.file, inFile.version, previous, pull.head.ref)]
+      : [];
   const changes = await changesBetween(target, since, merge);
   // 아래는 머지하기 전에 볼 내용이라 PR에만 보여주고 Release 노트에는 남기지 않는다.
   const missing = config.hotfix
@@ -152,6 +172,7 @@ async function preview(target: Target, pullNumber: number, merge: string): Promi
         commits: changes.commits,
         fileCount: changes.files.length,
         checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
+        isNotRaised: notRaised.length > 0,
         hasMissing: missing.length > 0,
         checks,
         hasChangedMigration: migrations.changed.length > 0,
@@ -160,21 +181,24 @@ async function preview(target: Target, pullNumber: number, merge: string): Promi
       texts,
     );
   }
-  changes.warnings.unshift(...missing, ...migrationNotes);
-  const version = nextVersion(
-    { scheme, tags, commits: changes.commits, now: new Date(), ...(requested && { requested }) },
-    texts,
-  );
+  changes.warnings.unshift(...notRaised, ...missing, ...migrationNotes);
+  const fixed = inFile?.version ?? requested;
+  const version =
+    notRaised.length > 0
+      ? undefined
+      : nextVersion({ scheme, tags, commits: changes.commits, now: new Date(), ...(fixed && { requested: fixed }) }, texts);
+  // 릴리스하지 않을 버전을 제목에 남기지 않는다.
+  const title = version ?? texts.pull.title(pull.head.ref, branches.to);
 
   // 사람이 정한 버전은 봇이 쓴 것으로 적지 않는다. 적으면 다음 실행에서 계산한 값으로 덮어쓴다.
-  const marker = requested ? (botVersion ?? 'none') : version;
+  const marker = (requested ? botVersion : version) ?? 'none';
   const body = writeNotes(oldBody, marker, notesFor(config, changes, version, previous));
-  if (pull.title !== version || oldBody !== body) {
-    await octokit.rest.pulls.update({ ...context.repo, pull_number, title: version, body });
+  if (pull.title !== title || oldBody !== body) {
+    await octokit.rest.pulls.update({ ...context.repo, pull_number, title, body });
     // 먼저 읽은 실행이 늦게 쓰면 낡은 결과가 남는다. 쓰는 동안 체크가 끝났으면 다시 쓴다.
     if (!isDeepStrictEqual(await currentChecks(), checks)) return preview(target, pullNumber, merge);
   }
-  core.info(`다음 버전: ${version}${requested ? ' (직접 지정)' : ''}, 이전 버전: ${previous ?? '없음'}`);
+  core.info(`다음 버전: ${version ?? '없음 (파일의 버전을 올리지 않음)'}${requested ? ' (직접 지정)' : ''}, 이전 버전: ${previous ?? '없음'}`);
 }
 
 export interface Released {
@@ -202,8 +226,11 @@ export async function publish(target: Target, sha: string, source: Source): Prom
     'pullNumber' in source
       ? (await octokit.rest.pulls.get({ ...context.repo, pull_number: source.pullNumber })).data
       : undefined;
+  // 파일에서 읽으면 제목에 적은 버전은 쓰지 않는다.
   const requested = pull
-    ? versionFromTitle(scheme, pull.title, texts, botVersionIn(pull.body ?? ''))
+    ? config.file
+      ? undefined
+      : versionFromTitle(scheme, pull.title, texts, botVersionIn(pull.body ?? ''))
     : (source as { requested?: string }).requested;
 
   const tags = listTags();
@@ -212,6 +239,14 @@ export async function publish(target: Target, sha: string, source: Source): Prom
     throw new Error(texts.errors.released(existing, requested));
   }
   const previous = latestTag(scheme, tags, existing);
+  // 이미 릴리스한 커밋은 파일을 다시 보지 않는다.
+  const inFile = existing ? undefined : fileVersionAt(target, sha);
+  if (inFile && requested && requested !== inFile.version) {
+    throw new Error(texts.errors.fileMismatch(inFile.file, inFile.version, requested));
+  }
+  if (inFile && previous && scheme.compare(inFile.version, previous) <= 0) {
+    throw new Error(texts.errors.fileNotRaised(inFile.file, inFile.version, previous));
+  }
 
   let to = sha;
   if (pull && !isMergeCommit(sha)) {
@@ -226,9 +261,10 @@ export async function publish(target: Target, sha: string, source: Source): Prom
   const changes: Changes = isFirstManual
     ? { commits: [], pulls: [], warnings: [], files: [] }
     : await changesBetween(target, previous ?? `${sha}^1`, to);
+  const fixed = inFile?.version ?? requested;
   const version =
     existing ??
-    nextVersion({ scheme, tags, commits: changes.commits, now: new Date(), ...(requested && { requested }) }, texts);
+    nextVersion({ scheme, tags, commits: changes.commits, now: new Date(), ...(fixed && { requested: fixed }) }, texts);
   const notes = isFirstManual ? texts.notes.first : notesFor(config, changes, version, previous);
   const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== undefined });
   core.info(`릴리스: ${version} ${url}`);

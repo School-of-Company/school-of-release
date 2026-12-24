@@ -32,6 +32,8 @@ interface CommonConfig extends Record<keyof typeof SWITCHES, boolean> {
   /** `from` 이 없으면 수동 릴리스만 쓴다. `to` 가 없으면 레포의 기본 브랜치다. */
   branches: { from?: string; to?: string };
   checklist: { paths: string[]; note: string }[];
+  /** semver 전용. 버전을 그대로 읽을 JSON 파일의 경로. 없으면 커밋으로 계산한다. */
+  file?: string;
   /** 끝나면 릴리스 PR에 결과를 반영할 테스트 workflow 의 이름. */
   ci: string[];
   /** 끝나면 결과를 알릴 배포 workflow 의 이름. */
@@ -77,7 +79,7 @@ export function parseConfig(text: string): Config {
   };
 
   checkKeys(raw, [
-    ...['version', 'scheme', 'format', 'bump', 'notes', 'language', 'branches', 'checklist'],
+    ...['version', 'scheme', 'format', 'bump', 'file', 'notes', 'language', 'branches', 'checklist'],
     ...['ci', 'deploy', 'health', 'remind'],
     ...Object.keys(SWITCHES),
   ]);
@@ -135,6 +137,12 @@ export function parseConfig(text: string): Config {
       if (LEVELS.includes(level as string)) bump.set(type.toLowerCase(), level as Level);
       else problems.push(`\`bump.${type}\`: ${LEVELS.join(', ')} 중 하나여야 합니다.`);
     }
+  }
+
+  if (raw.scheme === 'calver' && raw.file !== undefined) {
+    problems.push('`file`: semver에서만 쓸 수 있습니다.');
+  } else if (raw.file !== undefined && !isText(raw.file)) {
+    problems.push('`file`: 버전을 읽을 JSON 파일의 경로여야 합니다. 예: `file: app.json`');
   }
 
   const checklist = raw.checklist ?? [];
@@ -215,7 +223,7 @@ export function parseConfig(text: string): Config {
     throw new Error(`설정 파일을 고쳐야 합니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
   }
 
-  const common = { ...switches, notes, language, branches, checklist, ci, deploy, health, remind } as CommonConfig;
+  const common = { ...switches, notes, language, branches, checklist, file: raw.file, ci, deploy, health, remind } as CommonConfig;
   return raw.scheme === 'calver'
     ? { ...common, scheme: 'calver', format: format as string }
     : { ...common, scheme: 'semver', bump };

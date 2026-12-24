@@ -34390,7 +34390,7 @@ function parseConfig(text) {
     }
   };
   checkKeys(raw, [
-    ...["version", "scheme", "format", "bump", "notes", "language", "branches", "checklist"],
+    ...["version", "scheme", "format", "bump", "file", "notes", "language", "branches", "checklist"],
     ...["ci", "deploy", "health", "remind"],
     ...Object.keys(SWITCHES)
   ]);
@@ -34443,6 +34443,11 @@ function parseConfig(text) {
       if (LEVELS.includes(level)) bump.set(type.toLowerCase(), level);
       else problems.push(`\`bump.${type}\`: ${LEVELS.join(", ")} \uC911 \uD558\uB098\uC5EC\uC57C \uD569\uB2C8\uB2E4.`);
     }
+  }
+  if (raw.scheme === "calver" && raw.file !== void 0) {
+    problems.push("`file`: semver\uC5D0\uC11C\uB9CC \uC4F8 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+  } else if (raw.file !== void 0 && !isText(raw.file)) {
+    problems.push("`file`: \uBC84\uC804\uC744 \uC77D\uC744 JSON \uD30C\uC77C\uC758 \uACBD\uB85C\uC5EC\uC57C \uD569\uB2C8\uB2E4. \uC608: `file: app.json`");
   }
   const checklist = raw.checklist ?? [];
   if (!Array.isArray(checklist)) {
@@ -34517,7 +34522,7 @@ function parseConfig(text) {
     throw new Error(`\uC124\uC815 \uD30C\uC77C\uC744 \uACE0\uCCD0\uC57C \uD569\uB2C8\uB2E4.
 ${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  const common = { ...switches, notes, language, branches, checklist, ci, deploy, health, remind: remind2 };
+  const common = { ...switches, notes, language, branches, checklist, file: raw.file, ci, deploy, health, remind: remind2 };
   return raw.scheme === "calver" ? { ...common, scheme: "calver", format } : { ...common, scheme: "semver", bump };
 }
 
@@ -35005,6 +35010,7 @@ function riskLine(input, { risk: t }) {
   const count = input.commits.filter(({ isMerge }) => !isMerge).length;
   const isLarge = count >= LARGE_COMMITS || input.fileCount >= LARGE_FILES;
   const reasons = [
+    ...input.isNotRaised ? [t.notRaised] : [],
     ...isBreaking ? [t.breaking] : [],
     ...input.hasMissing ? [t.missing] : [],
     ...input.checks?.reasons ?? [],
@@ -35014,7 +35020,7 @@ function riskLine(input, { risk: t }) {
     ...isLarge ? [t.large(count, input.fileCount)] : []
   ];
   if (reasons.length === 0) return t.none;
-  const isHigh = isBreaking || input.hasMissing || input.checks?.hasFailed || input.hasChangedMigration || reasons.length > 1;
+  const isHigh = input.isNotRaised || isBreaking || input.hasMissing || input.checks?.hasFailed || input.hasChangedMigration || reasons.length > 1;
   return `${isHigh ? t.high : t.low}: ${reasons.join(", ")}`;
 }
 
@@ -35060,6 +35066,7 @@ var ko = {
     none: "\u{1F7E2} **\uD2B9\uC774 \uC0AC\uD56D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4**: \uC810\uAC80\uD55C \uD56D\uBAA9\uC5D0 \uD574\uB2F9\uD558\uB294 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4",
     low: "\u{1F7E1} **\uD655\uC778\uD558\uACE0 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**",
     high: "\u{1F534} **\uC8FC\uC758\uD574\uC11C \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694**",
+    notRaised: "\uC62C\uB9AC\uC9C0 \uC54A\uC740 \uBC84\uC804",
     breaking: "\uD638\uD658\uC131\uC774 \uAE68\uC9C0\uB294 \uBCC0\uACBD",
     missing: "\uBE60\uC9C4 \uAE34\uAE09 \uC218\uC815",
     changedMigration: "\uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uBCC0\uACBD",
@@ -35073,6 +35080,7 @@ var ko = {
     stopped: (names, _count) => `\uC911\uB2E8\uB41C \uCCB4\uD06C(${names})`,
     unread: "\uCCB4\uD06C \uACB0\uACFC\uB97C \uC77D\uC9C0 \uBABB\uD568"
   },
+  notRaised: (file, version, latest, from) => `\`${file}\`\uC758 \uBC84\uC804 \`${version}\`\uC774(\uAC00) \uCD5C\uC2E0 \uB9B4\uB9AC\uC2A4 \`${latest}\`\uBCF4\uB2E4 \uB192\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774\uB300\uB85C \uBA38\uC9C0\uD558\uBA74 \uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \`${from}\`\uC5D0\uC11C \uD30C\uC77C\uC758 \uBC84\uC804\uC744 \uC62C\uB9AC\uC138\uC694.`,
   missingCommits: (from, to, count) => `\`${from}\`\uC5D0 \uC5C6\uB294 \`${to}\` \uCEE4\uBC0B\uC774 ${count}\uAC1C \uC788\uC2B5\uB2C8\uB2E4. \`${to}\`\uC744(\uB97C) \`${from}\`\uC5D0 \uBA38\uC9C0\uD558\uC138\uC694.`,
   migration: {
     changed: (count) => `\uC774\uBBF8 \uBC30\uD3EC\uD55C \uB9C8\uC774\uADF8\uB808\uC774\uC158 \uD30C\uC77C ${count}\uAC1C\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. Flyway \uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC11C\uBC84\uAC00 \uC2DC\uC791\uB418\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC6D0\uB798\uB300\uB85C \uB418\uB3CC\uB9AC\uACE0 \uC0C8 \uD30C\uC77C\uC744 \uCD94\uAC00\uD558\uC138\uC694.`,
@@ -35125,7 +35133,13 @@ var ko = {
     released: (existing, requested) => `\uC774 \uCEE4\uBC0B\uC740 \uC774\uBBF8 \`${existing}\`(\uC73C)\uB85C \uB9B4\uB9AC\uC2A4\uB418\uC5B4 \`${requested}\`(\uC73C)\uB85C \uB2E4\uC2DC \uB9B4\uB9AC\uC2A4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.`,
     titleFormat: (title) => `PR \uC81C\uBAA9 \`${title}\`\uC774(\uAC00) \uC774 \uB808\uD3EC\uC758 \uBC84\uC804 \uD615\uC2DD\uACFC \uB2E4\uB985\uB2C8\uB2E4. \uACE0\uCE58\uAC70\uB098, \uC790\uB3D9 \uACC4\uC0B0\uC744 \uC4F0\uB824\uBA74 \uBC84\uC804\uC774 \uC544\uB2CC \uC81C\uBAA9\uC73C\uB85C \uBC14\uAFB8\uC138\uC694.`,
     versionFormat: (version) => `\uC9C0\uC815\uD55C \uBC84\uC804 \`${version}\`\uC774(\uAC00) \uC774 \uB808\uD3EC\uC758 \uBC84\uC804 \uD615\uC2DD\uACFC \uB2E4\uB985\uB2C8\uB2E4.`,
-    tooLow: (version, current) => `\`${version}\`\uC740(\uB294) \uD604\uC7AC \uBC84\uC804 \`${current}\`\uBCF4\uB2E4 \uB192\uC544\uC57C \uD569\uB2C8\uB2E4. \uB354 \uB192\uC740 \uBC84\uC804\uC744 \uC9C1\uC811 \uC9C0\uC815\uD558\uC138\uC694.`
+    tooLow: (version, current) => `\`${version}\`\uC740(\uB294) \uD604\uC7AC \uBC84\uC804 \`${current}\`\uBCF4\uB2E4 \uB192\uC544\uC57C \uD569\uB2C8\uB2E4. \uB354 \uB192\uC740 \uBC84\uC804\uC744 \uC9C1\uC811 \uC9C0\uC815\uD558\uC138\uC694.`,
+    fileUnreadable: (file) => `\uB9B4\uB9AC\uC2A4\uD560 \uCEE4\uBC0B\uC5D0\uC11C \`${file}\` \uD30C\uC77C\uC744 \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC124\uC815\uC758 \`file\`\uC5D0 \uC801\uC740 \uACBD\uB85C\uC5D0 \uD30C\uC77C\uC774 \uC788\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.`,
+    fileNotJson: (file) => `\`${file}\`\uC774(\uAC00) \uC62C\uBC14\uB978 JSON \uD30C\uC77C\uC774 \uC544\uB2D9\uB2C8\uB2E4.`,
+    fileNoVersion: (file) => `\`${file}\`\uC5D0 \`expo.version\`\uC774\uB098 \`version\`\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.`,
+    fileVersionFormat: (file, value) => `\`${file}\`\uC758 \uBC84\uC804 \`${value}\`\uC774(\uAC00) \`1.6.1\`\uCC98\uB7FC \uC810\uC73C\uB85C \uB098\uB208 \uC22B\uC790 \uC138 \uAC1C\uAC00 \uC544\uB2D9\uB2C8\uB2E4.`,
+    fileMismatch: (file, version, requested) => `\uC9C0\uC815\uD55C \uBC84\uC804 \`${requested}\`\uC774(\uAC00) \`${file}\`\uC758 \uBC84\uC804 \`${version}\`\uACFC(\uC640) \uB2E4\uB985\uB2C8\uB2E4. \uBC84\uC804\uC744 \uBE44\uC6B0\uACE0 \uC2E4\uD589\uD558\uAC70\uB098 \uD30C\uC77C\uC758 \uBC84\uC804\uC744 \uACE0\uCE58\uC138\uC694.`,
+    fileNotRaised: (file, version, latest) => `\`${file}\`\uC758 \uBC84\uC804 \`${version}\`\uC774(\uAC00) \uCD5C\uC2E0 \uB9B4\uB9AC\uC2A4 \`${latest}\`\uBCF4\uB2E4 \uB192\uC9C0 \uC54A\uC544 \uB9B4\uB9AC\uC2A4\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uD30C\uC77C\uC758 \uBC84\uC804\uC744 \uC62C\uB824 \uB2E4\uC2DC \uB9B4\uB9AC\uC2A4\uD558\uBA74 \uC774\uBC88 \uBCC0\uACBD\uB3C4 \uB178\uD2B8\uC5D0 \uD568\uAED8 \uB098\uC635\uB2C8\uB2E4.`
   }
 };
 var plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -35149,6 +35163,7 @@ var en = {
     none: "\u{1F7E2} **Nothing unusual found**: no changes matched the items that were checked",
     low: "\u{1F7E1} **Check before you release**",
     high: "\u{1F534} **Release with caution**",
+    notRaised: "version not raised",
     breaking: "breaking changes",
     missing: "hotfixes not merged back",
     changedMigration: "already deployed migration changed",
@@ -35162,6 +35177,7 @@ var en = {
     stopped: checks("interrupted"),
     unread: "check results could not be read"
   },
+  notRaised: (file, version, latest, from) => `The version \`${version}\` in \`${file}\` is not higher than the latest release \`${latest}\`. If you merge now, nothing is released. Raise the version in the file on \`${from}\`.`,
   missingCommits: (from, to, count) => `\`${to}\` has ${plural(count, "commit")} that ${count === 1 ? "is" : "are"} not in \`${from}\`. Merge \`${to}\` into \`${from}\`.`,
   migration: {
     changed: (count) => `${plural(count, "already deployed migration file")} ${count === 1 ? "was" : "were"} changed. Flyway validation may fail and the server may not start. Undo the change and add a new migration file instead.`,
@@ -35212,7 +35228,13 @@ var en = {
     released: (existing, requested) => `This commit is already released as \`${existing}\` and cannot be released again as \`${requested}\`.`,
     titleFormat: (title) => `The PR title \`${title}\` does not match the version format of this repository. Fix it, or change it to a title that is not a version to calculate the version automatically.`,
     versionFormat: (version) => `The requested version \`${version}\` does not match the version format of this repository.`,
-    tooLow: (version, current) => `\`${version}\` must be higher than the current version \`${current}\`. Specify a higher version.`
+    tooLow: (version, current) => `\`${version}\` must be higher than the current version \`${current}\`. Specify a higher version.`,
+    fileUnreadable: (file) => `Could not read \`${file}\` from the commit to release. Check that the file exists at the path set in \`file\` in the config file.`,
+    fileNotJson: (file) => `\`${file}\` is not a valid JSON file.`,
+    fileNoVersion: (file) => `\`${file}\` has no \`expo.version\` or \`version\`.`,
+    fileVersionFormat: (file, value) => `The version \`${value}\` in \`${file}\` is not three numbers separated by dots, like \`1.6.1\`.`,
+    fileMismatch: (file, version, requested) => `The requested version \`${requested}\` is different from the version \`${version}\` in \`${file}\`. Leave the version empty or change the version in the file.`,
+    fileNotRaised: (file, version, latest) => `Nothing was released because the version \`${version}\` in \`${file}\` is not higher than the latest release \`${latest}\`. Raise the version in the file and release again. The notes will include these changes.`
   }
 };
 var TEXTS = { ko, en };
@@ -35225,6 +35247,21 @@ function versionFromTitle(scheme, title, { errors: t }, botVersion) {
     throw new Error(t.titleFormat(text));
   }
   return void 0;
+}
+function versionFromFile(scheme, text, file, { errors: t }) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (cause) {
+    throw new Error(t.fileNotJson(file), { cause });
+  }
+  const value = json?.expo?.version ?? json?.version;
+  if (value === void 0 || value === null) throw new Error(t.fileNoVersion(file));
+  const version = `v${value}`;
+  if (typeof value !== "string" || !scheme.isVersion(version)) {
+    throw new Error(t.fileVersionFormat(file, JSON.stringify(value)));
+  }
+  return version;
 }
 function nextVersion(input, { errors: t }) {
   const { scheme, tags, commits, now, requested } = input;
@@ -35241,6 +35278,18 @@ function nextVersion(input, { errors: t }) {
 
 // src/release.ts
 var schemeOf = (config) => config.scheme === "calver" ? calver(config.format) : semver(config.bump);
+function fileVersionAt({ config }, sha) {
+  const { file } = config;
+  if (!file) return;
+  const texts = TEXTS[config.language];
+  let text;
+  try {
+    text = fileAt(sha, file);
+  } catch (cause) {
+    throw new Error(texts.errors.fileUnreadable(file), { cause });
+  }
+  return { file, version: versionFromFile(schemeOf(config), text, file, texts) };
+}
 async function changesBetween({ octokit, config, branches }, from, to) {
   const commits = commitsBetween(from, to);
   if (commits.length === 0) throw new Error(TEXTS[config.language].errors.noChanges);
@@ -35254,7 +35303,7 @@ async function changesBetween({ octokit, config, branches }, from, to) {
 }
 function notesFor(config, changes, version, previous) {
   const { owner, repo } = context2.repo;
-  const compareUrl = previous && `${context2.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`;
+  const compareUrl = version && previous && `${context2.serverUrl}/${owner}/${repo}/compare/${previous}...${version}`;
   return renderNotes({ style: config.notes, ...changes, ...compareUrl && { compareUrl } }, TEXTS[config.language]);
 }
 async function openedPull({ octokit, branches: { from, to } }) {
@@ -35305,10 +35354,12 @@ async function preview(target, pullNumber, merge2) {
   if (commitsBetween(base, head).length === 0) return info("\uC774\uBBF8 \uBA38\uC9C0\uD55C PR\uC774\uB77C \uAC74\uB108\uB701\uB2C8\uB2E4.");
   const oldBody = pull.body ?? "";
   const botVersion = botVersionIn(oldBody);
-  const requested = versionFromTitle(scheme, pull.title, texts, botVersion);
+  const inFile = fileVersionAt(target, merge2);
+  const requested = inFile ? void 0 : versionFromTitle(scheme, pull.title, texts, botVersion);
   const tags = listTags();
   const previous = latestTag(scheme, tags);
   const since = previous ?? base;
+  const notRaised = inFile && previous && scheme.compare(inFile.version, previous) <= 0 ? [texts.notRaised(inFile.file, inFile.version, previous, pull.head.ref)] : [];
   const changes = await changesBetween(target, since, merge2);
   const missing = config.hotfix ? missingWarning(commitsMissingFrom(head, base), { from: pull.head.ref, to: branches.to }, texts) : [];
   const migrations = checkMigrations(config.migration ? migrationChanges(since, merge2) : [], texts);
@@ -35321,6 +35372,7 @@ async function preview(target, pullNumber, merge2) {
         commits: changes.commits,
         fileCount: changes.files.length,
         checklist: countedWarnings(config.checklist, changes.files, migrationNotes.length > 0),
+        isNotRaised: notRaised.length > 0,
         hasMissing: missing.length > 0,
         checks: checks2,
         hasChangedMigration: migrations.changed.length > 0,
@@ -35329,31 +35381,37 @@ async function preview(target, pullNumber, merge2) {
       texts
     );
   }
-  changes.warnings.unshift(...missing, ...migrationNotes);
-  const version = nextVersion(
-    { scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } },
-    texts
-  );
-  const marker = requested ? botVersion ?? "none" : version;
+  changes.warnings.unshift(...notRaised, ...missing, ...migrationNotes);
+  const fixed = inFile?.version ?? requested;
+  const version = notRaised.length > 0 ? void 0 : nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...fixed && { requested: fixed } }, texts);
+  const title = version ?? texts.pull.title(pull.head.ref, branches.to);
+  const marker = (requested ? botVersion : version) ?? "none";
   const body = writeNotes(oldBody, marker, notesFor(config, changes, version, previous));
-  if (pull.title !== version || oldBody !== body) {
-    await octokit.rest.pulls.update({ ...context2.repo, pull_number, title: version, body });
+  if (pull.title !== title || oldBody !== body) {
+    await octokit.rest.pulls.update({ ...context2.repo, pull_number, title, body });
     if (!(0, import_node_util.isDeepStrictEqual)(await currentChecks(), checks2)) return preview(target, pullNumber, merge2);
   }
-  info(`\uB2E4\uC74C \uBC84\uC804: ${version}${requested ? " (\uC9C1\uC811 \uC9C0\uC815)" : ""}, \uC774\uC804 \uBC84\uC804: ${previous ?? "\uC5C6\uC74C"}`);
+  info(`\uB2E4\uC74C \uBC84\uC804: ${version ?? "\uC5C6\uC74C (\uD30C\uC77C\uC758 \uBC84\uC804\uC744 \uC62C\uB9AC\uC9C0 \uC54A\uC74C)"}${requested ? " (\uC9C1\uC811 \uC9C0\uC815)" : ""}, \uC774\uC804 \uBC84\uC804: ${previous ?? "\uC5C6\uC74C"}`);
 }
 async function publish(target, sha, source) {
   const { octokit, config, branches } = target;
   const scheme = schemeOf(config);
   const texts = TEXTS[config.language];
   const pull = "pullNumber" in source ? (await octokit.rest.pulls.get({ ...context2.repo, pull_number: source.pullNumber })).data : void 0;
-  const requested = pull ? versionFromTitle(scheme, pull.title, texts, botVersionIn(pull.body ?? "")) : source.requested;
+  const requested = pull ? config.file ? void 0 : versionFromTitle(scheme, pull.title, texts, botVersionIn(pull.body ?? "")) : source.requested;
   const tags = listTags();
   const existing = latestTag(scheme, tagsAt(sha));
   if (existing && requested && requested !== existing) {
     throw new Error(texts.errors.released(existing, requested));
   }
   const previous = latestTag(scheme, tags, existing);
+  const inFile = existing ? void 0 : fileVersionAt(target, sha);
+  if (inFile && requested && requested !== inFile.version) {
+    throw new Error(texts.errors.fileMismatch(inFile.file, inFile.version, requested));
+  }
+  if (inFile && previous && scheme.compare(inFile.version, previous) <= 0) {
+    throw new Error(texts.errors.fileNotRaised(inFile.file, inFile.version, previous));
+  }
   let to = sha;
   if (pull && !isMergeCommit(sha)) {
     to = pull.head.sha;
@@ -35363,7 +35421,8 @@ async function publish(target, sha, source) {
   }
   const isFirstManual = !pull && !previous;
   const changes = isFirstManual ? { commits: [], pulls: [], warnings: [], files: [] } : await changesBetween(target, previous ?? `${sha}^1`, to);
-  const version = existing ?? nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...requested && { requested } }, texts);
+  const fixed = inFile?.version ?? requested;
+  const version = existing ?? nextVersion({ scheme, tags, commits: changes.commits, now: /* @__PURE__ */ new Date(), ...fixed && { requested: fixed } }, texts);
   const notes = isFirstManual ? texts.notes.first : notesFor(config, changes, version, previous);
   const url = await ensureRelease(octokit, { version, sha, notes, exists: existing !== void 0 });
   info(`\uB9B4\uB9AC\uC2A4: ${version} ${url}`);
@@ -35639,7 +35698,10 @@ async function onButton() {
   const to = releaseBranch(config);
   const { from } = config.branches;
   if (from && context2.ref === `refs/heads/${from}`) {
-    if (getInput("version")) throw new Error("\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4 \uB54C\uB294 \uBC84\uC804\uC744 \uBE44\uC6B0\uACE0, PR \uC81C\uBAA9\uC744 \uC6D0\uD558\uB294 \uBC84\uC804\uC73C\uB85C \uBC14\uAFB8\uC138\uC694.");
+    if (getInput("version")) {
+      const how = config.file ? `\`${config.file}\`\uC758 \uBC84\uC804\uC744 \uACE0\uCE58\uC138\uC694` : "PR \uC81C\uBAA9\uC744 \uC6D0\uD558\uB294 \uBC84\uC804\uC73C\uB85C \uBC14\uAFB8\uC138\uC694";
+      throw new Error(`\uB9B4\uB9AC\uC2A4 PR\uC744 \uC5F4 \uB54C\uB294 \uBC84\uC804\uC744 \uBE44\uC6B0\uACE0, ${how}.`);
+    }
     await openReleasePull(config);
     return;
   }

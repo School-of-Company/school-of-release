@@ -52,7 +52,7 @@ const check = (name: string, conclusion: string | null): CheckRun => ({
 test('영어 위험도는 수에 맞춰 단수와 복수를 쓴다', () => {
   const risk = (overrides = {}) =>
     riskLine(
-      { commits: [], fileCount: 1, checklist: [], hasMissing: false, checks: undefined, hasChangedMigration: false, hasRiskyMigration: false, ...overrides },
+      { commits: [], fileCount: 1, checklist: [], isNotRaised: false, hasMissing: false, checks: undefined, hasChangedMigration: false, hasRiskyMigration: false, ...overrides },
       en,
     );
   expect(risk()).toBe('🟢 **Nothing unusual found**: no changes matched the items that were checked');
