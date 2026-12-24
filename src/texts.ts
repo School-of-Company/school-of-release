@@ -94,7 +94,7 @@ const ko = {
     shallow: '커밋 이력이 모두 필요합니다. actions/checkout에 `fetch-depth: 0`을 넣으세요.',
     noChanges: '릴리스할 변경이 없습니다.',
     notPermitted:
-      'GitHub 기본 토큰으로는 이 레포에 PR을 열 수 없습니다. 팀 GitHub App을 연결하세요. 방법은 school-of-release README의 "팀 GitHub App 연결하기"에 있습니다.',
+      'GitHub 기본 토큰으로는 이 레포에 PR을 열 수 없습니다. 팀 GitHub App을 연결하세요. 방법은 school-of-release README의 "GitHub App"에 있습니다.',
     noFrom: '릴리스 PR을 열려면 설정에 `branches.from`을 적어야 합니다.',
     released: (existing: string, requested: string) =>
       `이 커밋은 이미 \`${existing}\`(으)로 릴리스되어 \`${requested}\`(으)로 다시 릴리스할 수 없습니다.`,

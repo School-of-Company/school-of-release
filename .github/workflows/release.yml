@@ -85,9 +85,8 @@ jobs:
           private-key: ${{ secrets.app_private_key }}
           permission-contents: write
           permission-pull-requests: write
-      # v1 태그를 만들 때 @v1 로 바꾼다.
       - id: release
-        uses: School-of-Company/school-of-release@main
+        uses: School-of-Company/school-of-release@v1
         with:
           token: ${{ steps.app.outputs.token || github.token }}
           version: ${{ inputs.version }}
